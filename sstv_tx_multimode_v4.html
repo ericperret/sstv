@@ -3,13 +3,13 @@
 ================================================================================
   Nom        : sstv_tx_multimode_v4.html
   Objet      : SSTV, émission et réception dans la même page : image encodée en
-               WAV (TX), décodage d'un fichier WAV avec diagnostic (RX) ou du
-               micro en direct ; modes Robot, Martin, Scottie, PD
+               WAV (TX), décodage du micro en direct ou d'un WAV rejoué comme
+               au micro (RX) ; modes Robot, Martin, Scottie, PD
   Auteur     : Eric PERRET
-  Version    : 8.0
+  Version    : 8.1
   Date       : 2026-12-25
   Plateforme : HTML / CSS / JavaScript, Web Audio, fichier unique, aucune librairie
-  Adresses   : #tx émission, #rx réception d'un fichier, #micro réception au micro
+  Adresses   : #tx émission, #rx réception
   Historique :
     5.0 (2026-12-25) émetteur 4.4 et décodeur 1.13 réunis : table des modes,
                      langue, écriture WAV et téléchargement communs ; image
@@ -49,6 +49,11 @@
                      (fichier, ou micro après STOP) sans signal de mesure, en
                      Robot36 ; recherche répartie sur tous les cœurs, image
                      améliorée à chaque progrès
+    8.1 (2026-12-25) interface : réception au micro seule (WAV rejoué comme au
+                     micro), gain automatique toujours actif ; START au-dessus
+                     de l'image, STOP sur la ligne des commandes ; émission
+                     sans option : 1900 Hz 1 s, bruit blanc 5 s, pause 5 s,
+                     bruit blanc 5 s, VIS, image
   Historique de l'émetteur :
     4.0 (2026-01-17) version initiale multi-mode
     4.1 (2026-10-17) VIS conforme (bit de start, 7 bits, parité paire) ;
@@ -150,7 +155,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SSTV v8.0</title>
+    <title>SSTV v8.1</title>
     <style>
         body {
             font-family: 'Consolas', 'Monaco', monospace;
@@ -244,41 +249,23 @@
             font-size: 10px; color: #666;
         }
         .plot { width: 100%; background: #000; border: 1px solid #333; display: block; }
-        #freqCanvas { cursor: crosshair; touch-action: manipulation; }
         .warn { color: #ffcc00; }
-        table.results { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
-        table.results td, table.results th { border: 1px solid #333; padding: 6px; text-align: left; }
-        table.results th { background: #001100; color: #00ffff; }
-        table.results td.num { text-align: right; white-space: nowrap; }
-        .zoom-controls { display: flex; gap: 10px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
-        .zoom-controls input[type="range"] { flex: 1; min-width: 120px; accent-color: #00ff00; }
-        #measure { font-size: 13px; margin-top: 8px; min-height: 1.4em; }
         button.mic-off { opacity: 0.4; border-color: #555; color: #777; }
         .family-select {
             min-height: 48px;
             padding: 8px 16px;
             font-size: 16px;
         }
-        #canvas, #liveCanvas, #txCanvas {
+        #liveCanvas, #txCanvas {
             width: 100%;
             max-width: 640px;
             height: auto;
             image-rendering: pixelated;
         }
         @media (max-width: 600px) {
-            table.results { font-size: 11px; }
-            table.results td, table.results th { padding: 3px; }
-            table.results td.num { white-space: normal; }
             body { padding: 6px; }
             .container { padding: 12px; }
             .control-group { padding: 10px; }
-        }
-        #canvas {
-            border: 2px solid #00ff00;
-            display: block;
-            margin: 20px auto;
-            background-color: #000;
-            box-shadow: 0 0 20px rgba(0, 255, 0, 0.3);
         }
         .progress-bar {
             width: 100%;
@@ -360,9 +347,7 @@
         .warning { background: rgba(240,166,58,.08); border-left-color: #f0a63a; }
         .warn { color: #f0a63a; }
         .error { background: rgba(248,81,73,.08); color: #ff7b72; border-left: 3px solid #f85149; }
-        table, #measure, .level-scale, td.num { font-family: ui-monospace,"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace; }
-        td, th, table.results td, table.results th { border-color: #26343e; }
-        th, table.results th { background: #141c22; color: #8fa1ad; font-weight: 600; }
+        .level-scale { font-family: ui-monospace,"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace; }
         .azs-barre{display:flex;align-items:center;gap:12px;padding:8px 14px;margin:0 0 16px;background:#141c22;border:1px solid #26343e;border-radius:8px;
             font:600 11px/1 ui-monospace,"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace;letter-spacing:.06em;text-transform:uppercase;color:#8fa1ad}
         .azs-barre .azs{font:800 20px/1 ui-monospace,"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace;letter-spacing:-1px;text-transform:none;color:#f0a63a;text-decoration:none;padding-right:12px;border-right:1px solid #26343e}
@@ -373,27 +358,16 @@
         button { border: 1px solid #33434e; background: #18222a; color: #dfe7ec; border-radius: 6px; font-family: system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; transition: border-color .15s, color .15s, background .15s; }
         button:hover { background: #18222a; border-color: #f0a63a; color: #f0a63a; }
         button:disabled, button:disabled:hover { border-color: #26343e; color: #4a5a65; background: #141c22; }
-        .toggle-btn[aria-pressed="true"] { background: #f0a63a; border-color: #f0a63a; color: #111; }
-        .detected-mode { color: #5cc8d6; }
         .level-wrap { background: #141c22; border-color: #26343e; }
         .plot, canvas.plot { border-color: #26343e; }
-        #canvas { border: 1px solid #26343e; box-shadow: 0 10px 30px -18px rgba(0,0,0,.8); }
         .tabs { display: flex; gap: 5px; margin-bottom: 15px; flex-wrap: wrap; }
         .tabs a { padding: 10px 25px; border: 2px solid #26343e; border-radius: 5px 5px 0 0; background: #141c22; color: #8fa1ad; font-weight: bold; text-decoration: none; }
         .tabs a[aria-current="true"] { border-color: #f0a63a; background: #18222a; color: #f0a63a; }
-        .source { display: flex; justify-content: center; gap: 10px; margin: 20px 0; }
-        .source a { padding: 10px 20px; border: 1px solid #33434e; border-radius: 6px; color: #dfe7ec; text-decoration: none; }
-        .source a[aria-current="true"] { background: #f0a63a; border-color: #f0a63a; color: #111; font-weight: bold; }
         #txCanvas { border: 1px solid #26343e; margin: 20px auto; }
         button.primary, button.primary:hover { background: #f0a63a; border-color: #f0a63a; color: #111; }
         button.primary:hover { filter: brightness(1.1); }
         button.primary:disabled, button.primary:disabled:hover { background: #26343e; border-color: #26343e; color: #8fa1ad; filter: none; }
         .mode-info { font-size: 12px; color: #8fa1ad; margin: 5px; }
-        button.advanced-toggle, button.advanced-toggle:hover { border: 0; background: none; color: #f0a63a; padding: 6px 0; font-weight: normal; }
-        .advanced-options { display: none; padding-top: 10px; border-top: 1px dashed #26343e; }
-        .advanced-options.show { display: block; }
-        label.option { display: flex; align-items: center; gap: 10px; width: auto; margin: 10px 5px; }
-        label.option input { width: 18px; height: 18px; flex: none; }
         @media (max-width: 600px) {
             .tabs a { flex: 1; padding: 12px 6px; text-align: center; font-size: 14px; }
             select, button { max-width: 100%; }
@@ -427,19 +401,6 @@
             <span data-t="mode_label"></span>
             <select id="txMode"></select>
             <div id="txModeInfo" class="mode-info"></div>
-            <div style="margin:8px 0;"><span data-t="tx_room"></span>
-                <select id="txRoom">
-                    <option value="" data-t="tx_room_none"></option>
-                    <option value="sweep" data-t="tx_room_sweep"></option>
-                    <option value="noise" data-t="tx_room_noise"></option>
-                    <option value="short" data-t="tx_room_short"></option>
-                </select>
-            </div>
-            <button id="txAdvancedToggle" class="advanced-toggle"></button>
-            <div id="txAdvanced" class="advanced-options">
-                <label class="option"><input type="checkbox" id="txVIS" checked> <span data-t="tx_opt_vis"></span></label>
-                <label class="option"><input type="checkbox" id="txCalibration"> <span data-t="tx_opt_cal"></span></label>
-            </div>
         </div>
         
         <div class="control-group">
@@ -451,80 +412,15 @@
         
         </div>
         
-        <!-- RÉCEPTION : fichier ou micro -->
+        <!-- RÉCEPTION AU MICRO -->
         <div id="tab_rx" hidden>
-        
-        <nav class="source">
-            <a id="btn_file" href="#rx" data-t="src_file"></a>
-            <a id="btn_micro" href="#micro" data-t="src_micro"></a>
-        </nav>
-        
-        <div id="rx_file">
-        
-        <div class="control-group">
-            <h3 data-t="h_file"></h3>
-            <input type="file" id="fileInput" accept=".wav,audio/wav">
-            <div id="fileInfo" class="info" style="display:none;"></div>
-            <div id="status" class="info warn" style="display:none;"></div>
-        </div>
-        
-        <div class="control-group">
-            <h3 id="imageTitle" data-t="h_image"></h3>
-            <canvas id="canvas" width="320" height="240"></canvas>
-            <div style="text-align:center;">
-                <button id="saveBtn" disabled style="border-color:#5cc8d6;color:#5cc8d6;" data-t="save_png"></button>
-                <button id="findBtn" disabled data-t="find_room"></button>
-                <div id="findText" style="font-size:13px;min-height:1.4em;color:#5cc8d6;"></div>
-            </div>
-        </div>
-        
-        <div class="control-group">
-            <h3 data-t="h_results"></h3>
-            <span data-t="mode_label"></span>
-            <select id="forceMode"></select>
-            <table id="results" class="results"></table>
-            <div id="fileRoomSheet" hidden>
-                <div style="font-size:12px;text-align:center;margin:6px 0;"></div>
-                <canvas class="plot" height="140"></canvas>
-            </div>
-        </div>
-        
-        <div class="control-group">
-            <h3 data-t="h_drift"></h3>
-            <canvas id="driftCanvas" class="plot" height="220"></canvas>
-        </div>
-        
-        <div class="control-group">
-            <h3 data-t="h_freq"></h3>
-            <div class="zoom-controls">
-                <span>Zoom</span>
-                <input type="range" id="zoomRange" min="0" max="200" value="0">
-                <span id="zoomLabel">1x</span>
-                <span>Position</span>
-                <input type="range" id="offsetRange" min="0" max="1000" value="0">
-            </div>
-            <canvas id="freqCanvas" class="plot" height="220"></canvas>
-            <div id="measure"></div>
-        </div>
-        
-        </div>
-        
-        <div id="rx_micro" hidden>
         
         <div class="control-group">
             <h3 data-t="h_capture"></h3>
-            <div style="display:flex;justify-content:center;gap:15px;margin-bottom:15px;">
-                <button id="startLiveBtn" style="padding:15px 30px;font-size:16px;">▶ START</button>
-                <button id="stopLiveBtn" disabled style="padding:15px 30px;font-size:16px;border-color:#f85149;color:#f85149;">■ STOP</button>
-            </div>
             <div style="display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap;">
                 <button id="replayBtn" data-t="replay"></button>
                 <select id="replaySpeed" style="min-width:0;"><option value="1">×1</option><option value="8">×8</option></select>
                 <input type="file" id="replayInput" accept=".wav,audio/wav" hidden>
-            </div>
-            <div class="source" role="group">
-                <button id="micRaw" class="toggle-btn">RAW</button>
-                <button id="micAgc" class="toggle-btn" data-t="agc"></button>
             </div>
             <div id="micState" class="warn" style="display:none;text-align:center;margin:0 0 12px;"></div>
             <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
@@ -554,11 +450,15 @@
         
         <div class="control-group">
             <h3 id="liveModeTitle">🖼️ Robot36</h3>
+            <div style="text-align:center;">
+                <button id="startLiveBtn" style="padding:15px 60px;font-size:16px;">▶ START</button>
+            </div>
             <canvas id="liveCanvas" width="320" height="240" style="border:1px solid #26343e;display:block;margin:10px auto;background:#000;box-shadow:0 10px 30px -18px rgba(0,0,0,.8);cursor:pointer;touch-action:manipulation;"></canvas>
             <div class="progress-bar">
                 <div class="progress-fill" id="liveProgressFill"></div>
             </div>
             <div style="text-align:center;margin-top:10px;">
+                <button id="stopLiveBtn" disabled style="border-color:#f85149;color:#f85149;">■ STOP</button>
                 <button id="liveSaveBtn" style="border-color:#5cc8d6;color:#5cc8d6;" data-t="save_png"></button>
                 <button id="liveClearBtn" data-t="clear"></button>
                 <button id="liveFindBtn" disabled data-t="find_room"></button>
@@ -566,7 +466,6 @@
             </div>
         </div>
         
-        </div>
         </div>
     </div>
 
@@ -578,32 +477,22 @@
     const LANG = (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en';
     const TEXT = {
         fr: {
-            title: 'SSTV v8.0',
+            title: 'SSTV v8.1',
             h1: '📡 SSTV — émission et réception',
-            subtitle: 'Version 8.0 — Robot, Martin, Scottie, PD',
-            tab_tx: '📤 TX', tab_rx: '📥 RX', src_file: '📁 Fichier WAV', src_micro: '🎤 Micro',
+            subtitle: 'Version 8.1 — Robot, Martin, Scottie, PD',
+            tab_tx: '📤 TX', tab_rx: '📥 RX',
             tx_h_image: '1. Charger une image', tx_h_mode: '2. Mode SSTV', tx_h_encode: '3. Encoder et télécharger',
-            tx_advanced: 'Options avancées',
-            tx_opt_vis: 'Inclure le code VIS (détection automatique)',
-            tx_opt_cal: 'Mire de calibration (1 s à 1900 Hz)',
-            tx_room: 'Mesure de la pièce : ', tx_room_none: 'Aucune', tx_room_sweep: 'Balayage : 5 s, pause 5 s, 5 s',
-            tx_room_noise: 'Bruit blanc : 5 s, pause 5 s, 5 s', tx_room_short: 'Bruit court : 2 s',
             tx_encode: '🎵 Encoder en SSTV',
             tx_mode_info: (w, h, c, t) => `Résolution : ${w}×${h} | Couleur : ${c} | Durée : ~${t} s`,
             tx_loaded: (w, h, mw, mh) => `Image chargée : ${w}×${h} → ${mw}×${mh}`,
             tx_encoding: name => `Encodage ${name}…`,
             tx_done: (d, kb) => `✓ Encodage terminé : ${d} s, ${kb} Ko, PCM 16 bits mono 44 100 Hz`,
             tx_error: 'Erreur : ',
-            h_file: '1. Fichier WAV', h_image: '2. Image décodée', h_results: '3. Mesures',
-            h_drift: '4. Écart des synchros au rythme nominal (ms) — cyan : horloge, vert : mesurée, orange : prédite, rouge : décalée',
-            h_freq: '5. Fréquence instantanée (cliquer pour mesurer)',
             mode_label: 'Mode : ', mode_auto: 'Automatique', bw: ' N&B',
             source: { vis: 'VIS', sync: 'reconnu aux synchros', forced: 'imposé' },
-            zoom: 'Zoom', position: 'Position',
             save_png: '💾 Sauvegarder PNG', clear: '🗑️ Effacer',
             rec_start: '⏺ Enregistrer la capture', rec_stop: '⏹ Arrêter et sauvegarder',
             h_capture: '🎤 Capture micro',
-            file_info: (r, ch, bits, d) => `${r} Hz, ${ch} voie(s), ${bits} bits, ${d} s`,
             level: (rms, peak) => `${rms} dBFS efficace, crête ${peak} dBFS`,
             mic_insecure: 'Micro indisponible : page non sécurisée',
             mic_none: 'Aucun micro détecté',
@@ -619,7 +508,7 @@
             mic_silent: name => `Micro silencieux ou coupé : ${name}`,
             mic_on: (name, rate, state) => `Micro actif : ${name}, ${rate} Hz, ${state}`,
             echo: 'Signal propre mais synchros brouillées : écho de la pièce. Après STOP : « Retrouver la pièce ».',
-            room_ok: db => `Pièce mesurée : écho corrigé (reste ${db} dB)`, room_none: 'Pièce mesurée : pas d\'écho à corriger', room: 'Correction d\'écho, reste',
+            room_ok: db => `Pièce mesurée : écho corrigé (reste ${db} dB)`, room_none: 'Pièce mesurée : pas d\'écho à corriger',
             replay: '📂 WAV comme au micro', replaying: (name, t, d) => `Relecture : ${name}, ${t} / ${d} s`,
             h_room: 'Pièce mesurée : énergie reçue (dB) selon le retard',
             room_sheet: (rt, d, c, ppm) => `Réverbération RT60 ${rt} s, direct / réverbéré ${d} dB, centre d\'énergie ${c} ms, horloge ${ppm} ppm`,
@@ -627,52 +516,27 @@
             find_lines: n => `Analyse des lignes, ${n} cœurs`,
             find_run: (n, k, s, db, ok) => `Recherche sur ${n} cœurs : ${k} essais, ${s} s, meilleur résidu ${db} dB${ok ? ' ✓' : ''}`,
             find_ok: db => `Pièce retrouvée dans l\'enregistrement, résidu ${db} dB`, find_none: 'Pièce non retrouvée (Robot36 seulement)',
-            agc: 'CAG', noise_reduction: 'réduction de bruit', echo_cancel: 'annulation d\'écho',
+            agc: 'CAG', no_agc: 'sans CAG', noise_reduction: 'réduction de bruit', echo_cancel: 'annulation d\'écho',
             sync_search: 'Synchro : recherche',
             sync_state: (snr, m, n) => `Synchro : S/B ${snr} dB, ${m} lignes mesurées sur ${n}`,
-            no_mode: 'Mode non reconnu (ni VIS, ni synchros) : choisir le mode.',
-            no_sync: 'Pas assez de synchros trouvées pour mesurer l\'horloge.',
-            col_item: 'Mesure', col_meas: 'Mesuré', col_nom: 'Nominal',
-            vis_code: 'Code VIS', vis_none: 'non trouvé',
-            vis_start: 'Bit de start du VIS', image_start: 'Début d\'image',
-            leader: 'Fréquence de l\'amorce', mode: 'Mode',
-            syncs: 'Synchros mesurées / attendues', predicted: 'Lignes à synchro prédite',
-            snr: 'Rapport signal / bruit des synchros',
-            period: 'Période de ligne', clock: 'Écart d\'horloge',
-            drift: 'Dérive cumulée sur l\'image au rythme nominal',
-            pixels: 'pixels', resid: 'Écart des synchros à l\'horloge (max / efficace)',
-            sync_len: 'Durée de synchro (médiane)', sync_freq: 'Fréquence de synchro (médiane)',
-            afc: 'Décalage de fréquence corrigé (AFC)',
-            image_len: 'Durée de l\'image',
-            meas_a: 'A :', meas_b: 'B :', meas_d: 'Δt ='
         },
         en: {
-            title: 'SSTV v8.0',
+            title: 'SSTV v8.1',
             h1: '📡 SSTV — transmit and receive',
-            subtitle: 'Version 8.0 — Robot, Martin, Scottie, PD',
-            tab_tx: '📤 TX', tab_rx: '📥 RX', src_file: '📁 WAV file', src_micro: '🎤 Microphone',
+            subtitle: 'Version 8.1 — Robot, Martin, Scottie, PD',
+            tab_tx: '📤 TX', tab_rx: '📥 RX',
             tx_h_image: '1. Load an image', tx_h_mode: '2. SSTV mode', tx_h_encode: '3. Encode and download',
-            tx_advanced: 'Advanced options',
-            tx_opt_vis: 'Include the VIS code (automatic detection)',
-            tx_opt_cal: 'Calibration tone (1 s at 1900 Hz)',
-            tx_room: 'Room measurement: ', tx_room_none: 'None', tx_room_sweep: 'Sweep: 5 s, 5 s pause, 5 s',
-            tx_room_noise: 'White noise: 5 s, 5 s pause, 5 s', tx_room_short: 'Short noise: 2 s',
             tx_encode: '🎵 Encode to SSTV',
             tx_mode_info: (w, h, c, t) => `Resolution: ${w}×${h} | Colour: ${c} | Duration: ~${t} s`,
             tx_loaded: (w, h, mw, mh) => `Image loaded: ${w}×${h} → ${mw}×${mh}`,
             tx_encoding: name => `Encoding ${name}…`,
             tx_done: (d, kb) => `✓ Encoding done: ${d} s, ${kb} KB, 16-bit mono PCM 44,100 Hz`,
             tx_error: 'Error: ',
-            h_file: '1. WAV file', h_image: '2. Decoded image', h_results: '3. Measurements',
-            h_drift: '4. Sync deviation from nominal timing (ms) — cyan: clock, green: measured, orange: predicted, red: off position',
-            h_freq: '5. Instantaneous frequency (click to measure)',
             mode_label: 'Mode: ', mode_auto: 'Automatic', bw: ' B&W',
             source: { vis: 'VIS', sync: 'recognised from sync', forced: 'forced' },
-            zoom: 'Zoom', position: 'Position',
             save_png: '💾 Save PNG', clear: '🗑️ Clear',
             rec_start: '⏺ Record capture', rec_stop: '⏹ Stop and save',
             h_capture: '🎤 Microphone capture',
-            file_info: (r, ch, bits, d) => `${r} Hz, ${ch} channel(s), ${bits}-bit, ${d} s`,
             level: (rms, peak) => `${rms} dBFS RMS, peak ${peak} dBFS`,
             mic_insecure: 'Microphone unavailable: page is not secure',
             mic_none: 'No microphone found',
@@ -688,7 +552,7 @@
             mic_silent: name => `Microphone silent or muted: ${name}`,
             mic_on: (name, rate, state) => `Microphone active: ${name}, ${rate} Hz, ${state}`,
             echo: 'Clean signal but blurred sync: room echo. After STOP: "Find the room".',
-            room_ok: db => `Room measured: echo corrected (${db} dB left)`, room_none: 'Room measured: no echo to correct', room: 'Echo correction, residue',
+            room_ok: db => `Room measured: echo corrected (${db} dB left)`, room_none: 'Room measured: no echo to correct',
             replay: '📂 WAV as microphone', replaying: (name, t, d) => `Replay: ${name}, ${t} / ${d} s`,
             h_room: 'Measured room: received energy (dB) against delay',
             room_sheet: (rt, d, c, ppm) => `Reverberation RT60 ${rt} s, direct / reverberant ${d} dB, centre time ${c} ms, clock ${ppm} ppm`,
@@ -696,31 +560,15 @@
             find_lines: n => `Analysing lines, ${n} cores`,
             find_run: (n, k, s, db, ok) => `Searching on ${n} cores: ${k} tries, ${s} s, best residue ${db} dB${ok ? ' ✓' : ''}`,
             find_ok: db => `Room found in the recording, residue ${db} dB`, find_none: 'Room not found (Robot36 only)',
-            agc: 'AGC', noise_reduction: 'noise reduction', echo_cancel: 'echo cancellation',
+            agc: 'AGC', no_agc: 'no AGC', noise_reduction: 'noise reduction', echo_cancel: 'echo cancellation',
             sync_search: 'Sync: searching',
             sync_state: (snr, m, n) => `Sync: S/N ${snr} dB, ${m} lines measured out of ${n}`,
-            no_mode: 'Mode not recognised (no VIS, no sync): choose the mode.',
-            no_sync: 'Not enough sync pulses found to measure the clock.',
-            col_item: 'Item', col_meas: 'Measured', col_nom: 'Nominal',
-            vis_code: 'VIS code', vis_none: 'not found',
-            vis_start: 'VIS start bit', image_start: 'Image start',
-            leader: 'Leader frequency', mode: 'Mode',
-            syncs: 'Sync pulses measured / expected', predicted: 'Lines with predicted sync',
-            snr: 'Sync signal-to-noise ratio',
-            period: 'Line period', clock: 'Clock error',
-            drift: 'Cumulative drift over the image at nominal timing',
-            pixels: 'pixels', resid: 'Sync deviation from the clock (max / RMS)',
-            sync_len: 'Sync duration (median)', sync_freq: 'Sync frequency (median)',
-            afc: 'Frequency offset corrected (AFC)',
-            image_len: 'Image duration',
-            meas_a: 'A:', meas_b: 'B:', meas_d: 'Δt ='
         }
     };
     const T = TEXT[LANG];
     document.documentElement.lang = LANG;
     document.title = T.title;
     document.querySelectorAll('[data-t]').forEach(e => { e.textContent = T[e.dataset.t]; });
-    document.getElementById('txAdvancedToggle').textContent = '▶ ' + T.tx_advanced;
     // ==========================================================================
     // MODE DEFINITIONS (EXACT SPECS)
     // ==========================================================================
@@ -768,23 +616,11 @@
         pd:      ['pd90', 'pd120', 'pd160', 'pd180', 'pd240']
     })) FAMILIES[f] = list.flatMap(k => [k, k + 'nb']);
     
-    // Sélecteurs de mode par famille : réception d'un fichier (automatique en
-    // tête, variantes N&B comprises) et émission (rempli avec la durée)
-    (function buildModeSelects() {
-        const sel = document.getElementById('forceMode'), tx = document.getElementById('txMode');
-        const auto = document.createElement('option');
-        auto.value = 'auto'; auto.textContent = T.mode_auto;
-        sel.appendChild(auto);
+    // Sélecteur de mode de l'émission, par famille, avec la durée
+    (function buildModeSelect() {
+        const tx = document.getElementById('txMode');
         const labels = { robot: 'Robot', martin: 'Martin', scottie: 'Scottie', pd: 'PD' };
         for (const [f, list] of Object.entries(FAMILIES)) {
-            const g = document.createElement('optgroup');
-            g.label = labels[f];
-            for (const k of list) {
-                const o = document.createElement('option');
-                o.value = k; o.textContent = SSTV_MODES[k].name;
-                g.appendChild(o);
-            }
-            sel.appendChild(g);
             const gt = document.createElement('optgroup');
             gt.label = labels[f];
             for (const k of list.filter(k => !SSTV_MODES[k].bw)) {
@@ -818,71 +654,8 @@
     };
     
     // ==========================================================================
-    // GLOBALS
-    // ==========================================================================
-    
-    let audioData = null;
-    let sampleRate = 44100;
-    let debugLog = [];
-    
-    // ==========================================================================
-    // UI HANDLERS
-    // ==========================================================================
-    
-    let wavFormat = null;        // format du fichier chargé
-    
-    document.getElementById('fileInput').addEventListener('change', handleFileSelect);
-    document.getElementById('forceMode').addEventListener('change', runFile);
-    document.getElementById('findBtn').addEventListener('click', findFileRoom);
-    document.getElementById('saveBtn').addEventListener('click', saveImage);
-    document.getElementById('zoomRange').addEventListener('input', drawFreq);
-    document.getElementById('offsetRange').addEventListener('input', drawFreq);
-    document.getElementById('freqCanvas').addEventListener('click', e => measureAt(e.clientX));
-    window.addEventListener('resize', () => { if (diagTrack) { drawDrift(); drawFreq(); } });
-    
-    function log(msg) {
-        const timestamp = new Date().toISOString().substr(11, 12);
-        debugLog.push(`[${timestamp}] ${msg}`);   // mémoire interne, jamais affichée
-    }
-    
-    function showStatus(msg) {
-        const s = document.getElementById('status');
-        s.textContent = msg || '';
-        s.style.display = msg ? 'block' : 'none';
-    }
-    
-    // ==========================================================================
     // WAV LOADING
     // ==========================================================================
-    
-    // Ouverture d'un fichier : mesures, puis décodage si le mode est connu
-    function handleFileSelect(event) {
-        const file = event.target.files[0];
-        if (!file) return;
-        debugLog = [];
-        const reader = new FileReader();
-        reader.onload = function(e) {
-            try {
-                const wav = parseWAV(e.target.result);
-                audioData = wav.samples;
-                sampleRate = wav.rate;
-                wavFormat = wav.format;
-                fileRx = null;
-                stopRoomSearch();
-                document.getElementById('findText').textContent = '';
-                document.getElementById('findBtn').disabled = false;
-                const info = document.getElementById('fileInfo');
-                info.style.display = 'block';
-                info.textContent = T.file_info(sampleRate, wavFormat.channels, wavFormat.bits, (audioData.length / sampleRate).toFixed(2));
-                markA = markB = null;
-                document.getElementById('measure').textContent = '';
-                runFile();
-            } catch (err) {
-                showStatus('WAV : ' + err.message);
-            }
-        };
-        reader.readAsArrayBuffer(file);
-    }
     
     function parseWAV(arrayBuffer) {
         const view = new DataView(arrayBuffer);
@@ -909,7 +682,6 @@
                     blockAlign: view.getUint16(body + 12, true),
                     bits: view.getUint16(body + 14, true)
                 };
-                log(`Format: ${fmt.format === 3 ? 'float' : 'PCM'} ${fmt.bits}-bit, ${fmt.channels} voie(s), ${fmt.rate} Hz`);
             }
             
             if (chunkId === 'data') {
@@ -931,7 +703,6 @@
                     samples[i] = v;
                 }
                 
-                log(`Data loaded: ${frames.toLocaleString()} samples`);
                 return { samples, rate: fmt.rate, format: fmt };
             }
             
@@ -2756,193 +2527,8 @@
     };
     
     // ==========================================================================
-    // DIAGNOSTIC DU FICHIER (repris du diagnostic 2.0)
+    // FICHE DE LA PIÈCE
     // ==========================================================================
-    
-    let fileRx = null;        // fichier démodulé
-    let diagTrack = null;     // piste de fréquence du fichier
-    let diagResult = null;    // dernières mesures
-    let markA = null, markB = null;
-    
-    // Début de synchro : front descendant pris à mi-chemin entre le niveau qui
-    // précède et 1200 Hz (même critère que la fin de synchro, 1350 Hz étant
-    // le milieu entre 1200 et le palier à 1500 Hz) : durée sans biais de lissage
-    function findSyncStart(pos, syncMs, off = 0) {
-        const spm = diagTrack.rate / 1000, h = 0.4 * spm;
-        let s1 = -1;
-        for (let i = pos - 0.5 * spm; i > pos - 2 * syncMs * spm; i -= 1) {
-            if (diagTrack.mean(i - h, i + h) >= 1350 + off) { s1 = i; break; }
-        }
-        if (s1 < 0) return -1;
-        const before = diagTrack.median(s1 - 1.5 * spm, s1 - 0.3 * spm);
-        const thr = (before + 1200 + off) / 2;
-        let prev = diagTrack.mean(s1 + 1.5 * spm - h, s1 + 1.5 * spm + h);
-        for (let i = s1 + 1.5 * spm - 1; i > s1 - 1.5 * spm; i -= 1) {
-            const cur = diagTrack.mean(i - h, i + h);
-            if (cur >= thr && prev < thr) return i + (cur - thr) / (cur - prev);
-            prev = cur;
-        }
-        return s1;
-    }
-    
-    // Mesures sur le fichier et décodage. Mode : celui choisi, sinon le VIS,
-    // sinon les synchros. AFC et horloge : celles du décodeur.
-    function runFile() {
-        if (!audioData) return;
-        if (!fileRx) fileRx = receiveFile(audioData, sampleRate);
-        diagTrack = fileRx.wide;
-        const choice = document.getElementById('forceMode').value, spm = fileRx.spm;
-        const vis = findVIS(fileRx.narrow, 0, fileRx.len, 0, log);
-        let modeName = choice === 'auto' ? (vis && VIS_TO_MODE[vis.visCode]) || null : choice;
-        let start = 0, off = 0, source = choice === 'auto' ? 'vis' : 'forced', clock = null;
-        if (vis && modeName) {
-            start = vis.imageStart;
-            off = vis.shift;
-            clock = startClock(modeName, start, spm);
-        } else {
-            const d = detectMode(fileRx, modeName ? [modeName] : BASE_MODES, 0, fileRx.len, 0);
-            if (d) {
-                if (!modeName) source = 'sync';
-                modeName = d.modeName;
-                start = d.start;
-                clock = { a: d.clock.pos(d.line), b: d.clock.b };
-            }
-        }
-        diagResult = { vis, modeName, source };
-        if (modeName) {
-            let dec = new ImageDecoder(fileRx, modeName, start, off, null, clock);
-            for (;;) {
-                dec.quiet = true;
-                dec.step(true);
-                if (!dec.next || dec.measured() >= 8) break;
-                dec = dec.following(null);        // lignes sans signal avant l'image
-            }
-            dec.finish();
-            measureDecoder(dec);
-            showFileImage(dec);
-        } else {
-            clearImage();
-        }
-        showStatus(!modeName ? T.no_mode : diagResult.clock ? '' : T.no_sync);
-        drawResults();
-        showRoom('fileRoomSheet', fileRx);
-        drawDrift();
-        drawFreq();
-    }
-    
-    // Fichier démodulé par blocs d'une seconde
-    function receiveFile(samples, rate) {
-        const rx = new Receiver(rate, 22050, samples.length / rate + 1);
-        for (let i = 0; i < samples.length; i += rate) rx.process(samples.subarray(i, i + rate));
-        rx.process(new Float32Array(Math.round(rate / 100)));   // vidage des filtres
-        // Signal de mesure de la pièce : la suite est lue après correction d'écho
-        let corrected = null;
-        const room = new RoomListener(rate, samples.length / rate + 1, out => { if (out && (!corrected || out.originMs - corrected.originMs < 12000)) corrected = out; });
-        for (let i = 0; i < samples.length; i += rate) room.process(samples.subarray(i, i + rate), true);
-        room.process(new Float32Array(rate * 4), true);
-        return corrected || rx;
-    }
-    
-    // Écho retrouvé dans l'enregistrement lui-même ; l'image suit chaque progrès
-    function findFileRoom() {
-        const bb = new Baseband(sampleRate), re = [], im = [];
-        for (let i = 0; i < audioData.length; i += sampleRate) {
-            const b = bb.process(audioData.subarray(i, i + sampleRate));
-            for (let k = 0; k < b.re.length; k++) { re.push(b.re[k]); im.push(b.im[k]); }
-        }
-        const file = audioData;
-        startRoomSearch(Float64Array.from(re), Float64Array.from(im), bb.rate, 'findBtn', 'findText', rx => {
-            if (audioData !== file) return;
-            fileRx = rx;
-            runFile();
-        });
-    }
-    
-    function showFileImage(dec) {
-        const canvas = document.getElementById('canvas');
-        canvas.width = dec.mode.width;
-        canvas.height = dec.mode.height;
-        const ctx = canvas.getContext('2d');
-        const imgData = ctx.createImageData(dec.mode.width, dec.mode.height);
-        imgData.data.set(dec.image);
-        ctx.putImageData(imgData, 0, 0);
-        document.getElementById('imageTitle').textContent = T.h_image + ' — ' + dec.mode.name;
-        document.getElementById('saveBtn').disabled = false;
-    }
-    
-    function clearImage() {
-        const c = document.getElementById('canvas');
-        c.getContext('2d').clearRect(0, 0, c.width, c.height);
-        document.getElementById('imageTitle').textContent = T.h_image;
-        document.getElementById('saveBtn').disabled = true;
-    }
-    
-    // Mesures tirées du décodeur ; horloge : segment le plus long
-    function measureDecoder(dec) {
-        const m = dec.mode, L = dec.L, spm = fileRx.spm, Tn = L.period * spm;
-        Object.assign(diagResult, { dec, mode: m, layout: L, start: dec.start, lines: dec.n, measured: dec.measured() });
-        const clock = dec.segs.map(s => s.clock).reduce((x, y) => y.used().length > x.used().length ? y : x);
-        const used = clock.used();
-        if (used.length < 8) return;
-        diagTrack = dec.track;                      // bande retenue pour la lecture
-        const res = used.map(([n, p]) => (p.pos - clock.pos(n)) / spm);
-        const durs = [];
-        for (const [n, p] of used) {
-            if (n === 0) continue;                      // première synchro collée au stop du VIS
-            const s0 = findSyncStart(p.pos, m.syncMs, dec.off);
-            if (s0 >= 0) durs.push((p.pos - s0) / spm);
-        }
-        Object.assign(diagResult, {
-            clock,
-            periodMs: clock.b / spm,
-            ppm: (clock.b / Tn - 1) * 1e6,
-            driftMs: (clock.b - Tn) / spm * (L.syncs - 1),
-            residMax: Math.max(...res.map(Math.abs)),
-            residRms: Math.sqrt(res.reduce((a, r) => a + r * r, 0) / res.length),
-            syncLen: median(durs), afc: dec.off, snr: dec.snr,
-            imageMs: clock.b / spm * L.syncs, pxMs: m.scanMs / m.width
-        });
-    }
-    
-    // ==========================================================================
-    // AFFICHAGE
-    // ==========================================================================
-    
-    const fmt = (v, d) => (v === undefined || v === null || isNaN(v)) ? '—' : v.toFixed(d);
-    const ms = i => fileRx.originMs + i / diagTrack.rate * 1000;
-    
-    function drawResults() {
-        const r = diagResult, rows = [];
-        const add = (label, meas, nom) => rows.push(`<tr><td>${label}</td><td class="num">${meas}</td><td class="num">${nom ?? ''}</td></tr>`);
-        if (r.vis) {
-            add(T.vis_code, `0x${r.vis.visCode.toString(16).toUpperCase()} (${r.vis.visCode})`, VIS_TO_MODE[r.vis.visCode] ? SSTV_MODES[VIS_TO_MODE[r.vis.visCode]].name : '?');
-            add(T.vis_start, fmt(ms(r.vis.edge), 2) + ' ms');
-            add(T.leader, fmt(diagTrack.mean(r.vis.edge - 250 * diagTrack.rate / 1000, r.vis.edge - 20 * diagTrack.rate / 1000), 1) + ' Hz', '1900 Hz');
-        } else {
-            add(T.vis_code, T.vis_none);
-        }
-        if (fileRx.error !== undefined) add(T.room, fmt(10 * Math.log10(fileRx.error), 1) + ' dB');
-        if (r.mode) {
-            const L = r.layout;
-            add(T.mode, `${r.mode.name} (${T.source[r.source]})`);
-            add(T.image_start, fmt(ms(r.start), 2) + ' ms');
-            add(T.syncs, `${r.measured} / ${L.syncs}`);
-            add(T.predicted, `${r.lines - r.measured}`);
-            if (r.clock) {
-                add(T.snr, fmt(10 * Math.log10(r.snr), 1) + ' dB');
-                add(T.period, fmt(r.periodMs, 4) + ' ms', fmt(L.period, 4) + ' ms');
-                add(T.clock, fmt(r.ppm, 0) + ' ppm', '0 ppm');
-                add(T.drift, `${fmt(r.driftMs, 2)} ms (${fmt(r.driftMs / r.pxMs, 1)} ${T.pixels})`, '0 ms');
-                add(T.resid, `${fmt(r.residMax, 3)} / ${fmt(r.residRms, 3)} ms`, '0 ms');
-                add(T.sync_len, fmt(r.syncLen, 2) + ' ms', fmt(r.mode.syncMs, 3) + ' ms');
-                add(T.sync_freq, fmt(1200 + r.afc, 1) + ' Hz', '1200 Hz');
-                add(T.afc, fmt(r.afc, 1) + ' Hz', '0 Hz');
-                add(T.image_len, fmt(r.imageMs / 1000, 3) + ' s', fmt(L.period * L.syncs / 1000, 3) + ' s');
-            }
-        }
-        document.getElementById('results').innerHTML =
-            `<tr><th>${T.col_item}</th><th>${T.col_meas}</th><th>${T.col_nom}</th></tr>` + rows.join('');
-    }
     
     // Fiche de la pièce : valeurs et échogramme (0 dB : trajet le plus fort)
     function showRoom(id, rx) {
@@ -2968,152 +2554,6 @@
             const y = Y(Math.max(low, 10 * Math.log10(e / top + 1e-9)));
             ctx.fillRect(X(i / room.rate * 1000), y, Math.max(1, (w - 34) / room.energy.length - 0.5), Y(low) - y);
         });
-    }
-    
-    // Pas de graduation 1, 2 ou 5 × 10^n supérieur ou égal à raw
-    function niceStep(raw) {
-        const p = Math.pow(10, Math.floor(Math.log10(raw)));
-        const r = raw / p;
-        return p * (r <= 1 ? 1 : r <= 2 ? 2 : r <= 5 ? 5 : 10);
-    }
-    
-    function prepCanvas(id) {
-        const c = document.getElementById(id);
-        c.width = Math.max(300, c.clientWidth || 1000);
-        const ctx = c.getContext('2d');
-        ctx.fillStyle = '#000';
-        ctx.fillRect(0, 0, c.width, c.height);
-        ctx.font = '11px monospace';
-        return { c, ctx, w: c.width, h: c.height };
-    }
-    
-    // Écart de chaque synchro au rythme nominal ; ligne cyan : modèle d'horloge
-    // (sa pente est l'écart d'horloge, un saut est une coupure du son). Vert :
-    // synchro mesurée ; rouge : mesure décalée (poids faible) ; orange : synchro prédite.
-    function drawDrift() {
-        const { ctx, w, h } = prepCanvas('driftCanvas');
-        const r = diagResult;
-        if (!r || !r.clock) return;
-        const spm = fileRx.spm, Tn = r.layout.period * spm, dec = r.dec;
-        const p0 = dec.clockAt(0).pos(0);
-        const dev = (n, p) => (p - p0 - n * Tn) / spm;
-        const lines = [];
-        for (let n = 0; n < dec.n; n++) {
-            const clock = dec.clockAt(n), p = clock.points.get(n);
-            lines.push({ n, model: dev(n, clock.pos(n)), clock, ok: !!p && p.ok,
-                         meas: p && p.q >= clock.minQ ? dev(n, p.pos) : null });
-        }
-        const all = lines.flatMap(l => l.meas === null ? [l.model] : [l.model, l.meas]);
-        let lo = Math.min(-1, ...all), hi = Math.max(1, ...all);
-        const pad = (hi - lo) * 0.1; lo -= pad; hi += pad;
-        const X = n => 40 + n / Math.max(1, r.layout.syncs - 1) * (w - 50);
-        const Y = v => h - 20 - (v - lo) / (hi - lo) * (h - 30);
-        
-        // Grille
-        ctx.strokeStyle = '#222'; ctx.fillStyle = '#666';
-        const step = niceStep((hi - lo) / 5);
-        for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
-            ctx.beginPath(); ctx.moveTo(40, Y(v)); ctx.lineTo(w, Y(v)); ctx.stroke();
-            ctx.fillText(+v.toFixed(3) + '', 2, Y(v) + 4);
-        }
-        ctx.strokeStyle = '#555';
-        ctx.beginPath(); ctx.moveTo(40, Y(0)); ctx.lineTo(w, Y(0)); ctx.stroke();
-        
-        // Modèle, un trait par segment
-        ctx.strokeStyle = '#00ffff';
-        ctx.beginPath();
-        lines.forEach((l, i) => {
-            if (i && lines[i - 1].clock === l.clock) ctx.lineTo(X(l.n), Y(l.model)); else ctx.moveTo(X(l.n), Y(l.model));
-        });
-        ctx.stroke();
-        
-        // Synchros
-        const dot = (n, v, color) => { ctx.fillStyle = color; ctx.fillRect(X(n) - 1, Y(v) - 1, 3, 3); };
-        for (const l of lines) {
-            if (l.ok) { dot(l.n, l.meas, '#00ff00'); continue; }
-            dot(l.n, l.model, '#f0a63a');
-            if (l.meas !== null) dot(l.n, l.meas, '#ff4444');
-        }
-        ctx.fillStyle = '#666';
-        ctx.fillText('0', X(0), h - 5);
-        ctx.fillText(String(r.layout.syncs - 1), X(r.layout.syncs - 1) - 24, h - 5);
-    }
-    
-    // Fenêtre visible du tracé de fréquence (indices)
-    function view() {
-        const total = diagTrack.len;
-        const zoom = Math.pow(10, document.getElementById('zoomRange').value / 50);
-        const span = Math.max(50, Math.floor(total / zoom));
-        const first = Math.floor(document.getElementById('offsetRange').value / 1000 * (total - span));
-        document.getElementById('zoomLabel').textContent = zoom.toFixed(1) + 'x';
-        return { first, span };
-    }
-    
-    function drawFreq() {
-        const { ctx, w, h } = prepCanvas('freqCanvas');
-        if (!diagTrack) return;
-        const { first, span } = view();
-        const Y = f => h - 15 - (f - 1000) / 1500 * (h - 20);
-        const X = i => (i - first) / span * w;
-        
-        ctx.strokeStyle = '#222'; ctx.fillStyle = '#555';
-        for (const f of [1100, 1200, 1300, 1500, 1900, 2300]) {
-            ctx.beginPath(); ctx.moveTo(0, Y(f)); ctx.lineTo(w, Y(f)); ctx.stroke();
-            ctx.fillText(f + ' Hz', 3, Y(f) - 2);
-        }
-        
-        // Repères : fins de synchro (si lisibles), bit de start du VIS, début d'image
-        const vline = (i, color) => {
-            if (i < first || i > first + span) return;
-            ctx.strokeStyle = color; ctx.beginPath(); ctx.moveTo(X(i), 0); ctx.lineTo(X(i), h); ctx.stroke();
-        };
-        if (diagResult && diagResult.points) {
-            const inView = diagResult.points.filter(([, p]) => p >= first && p <= first + span);
-            if (inView.length <= 40) for (const [, p] of inView) vline(p, '#553300');
-        }
-        if (diagResult && diagResult.vis) vline(diagResult.vis.edge, '#ff00ff');
-        if (diagResult && diagResult.start !== undefined) vline(diagResult.start, '#ffff00');
-        
-        // Fréquence : enveloppe min / max par colonne
-        ctx.strokeStyle = '#00ffff';
-        ctx.beginPath();
-        for (let x = 0; x < w; x++) {
-            const a = Math.floor(first + x * span / w) - diagTrack.base;
-            const b = Math.max(a + 1, Math.floor(first + (x + 1) * span / w) - diagTrack.base);
-            let lo = Infinity, hi = -Infinity;
-            for (let i = a; i < b && i < diagTrack.n; i++) { const f = diagTrack.at(i); if (f < lo) lo = f; if (f > hi) hi = f; }
-            if (lo === Infinity) break;
-            ctx.moveTo(x + 0.5, Y(hi)); ctx.lineTo(x + 0.5, Y(lo) + 1);
-        }
-        ctx.stroke();
-        
-        // Mesures A et B
-        for (const [mk, color, name] of [[markA, '#ffffff', 'A'], [markB, '#ff8800', 'B']]) {
-            if (!mk) continue;
-            vline(mk.i, color);
-            ctx.fillStyle = color; ctx.fillText(name, X(mk.i) + 3, 12);
-        }
-        
-        // Axe des temps
-        ctx.fillStyle = '#666';
-        const t0 = ms(first), t1 = ms(first + span);
-        const st = niceStep((t1 - t0) / Math.max(2, Math.floor(w / 110)));
-        for (let t = Math.ceil(t0 / st) * st; t < t1; t += st) ctx.fillText(+t.toFixed(3) + ' ms', (t - t0) / (t1 - t0) * w + 2, h - 3);
-    }
-    
-    // Clic : repère A, puis B, puis A…
-    function measureAt(clientX) {
-        if (!diagTrack) return;
-        const c = document.getElementById('freqCanvas');
-        const rect = c.getBoundingClientRect();
-        const { first, span } = view();
-        const i = Math.round(first + (clientX - rect.left) / rect.width * span);
-        const f = diagTrack.mean(i - 0.25 * diagTrack.rate / 1000, i + 0.25 * diagTrack.rate / 1000);
-        if (!markA || markB) { markA = { i, f }; markB = null; } else markB = { i, f };
-        let txt = `${T.meas_a} ${fmt(ms(markA.i), 3)} ms, ${fmt(markA.f, 0)} Hz`;
-        if (markB) txt += ` — ${T.meas_b} ${fmt(ms(markB.i), 3)} ms, ${fmt(markB.f, 0)} Hz — ${T.meas_d} ${fmt(ms(markB.i - markA.i), 3)} ms`;
-        document.getElementById('measure').textContent = txt;
-        drawFreq();
     }
     
     // ==========================================================================
@@ -3153,28 +2593,20 @@
         return buf;
     }
     
-    function saveImage() {
-        downloadCanvas(document.getElementById('canvas'), `sstv_decoded_${Date.now()}.png`);
-    }
-    
     // ==========================================================================
-    // ONGLETS : TX, et RX avec sa source (fichier ou micro).
-    // L'adresse les désigne : #tx, #rx (fichier), #micro
+    // ONGLETS : TX (#tx) et RX (#rx ; #micro, ancienne adresse)
     // ==========================================================================
     
     function showTab() {
-        const hash = location.hash, micro = hash === '#micro', rx = micro || hash === '#rx';
+        const rx = location.hash === '#rx' || location.hash === '#micro';
         const show = (panel, button, on) => {
             document.getElementById(panel).hidden = !on;
             document.getElementById(button).setAttribute('aria-current', on);
         };
         show('tab_tx', 'btn_tx', !rx);
         show('tab_rx', 'btn_rx', rx);
-        show('rx_file', 'btn_file', !micro);
-        show('rx_micro', 'btn_micro', micro);
-        // Tracés dessinés à la largeur de l'onglet, connue une fois visible
-        if (rx && !micro && diagTrack) { drawDrift(); drawFreq(); showRoom('fileRoomSheet', fileRx); }
-        if (micro && liveRx) showRoom('liveRoomSheet', liveRx);
+        // Échogramme dessiné à la largeur de l'onglet, connue une fois visible
+        if (rx && liveRx) showRoom('liveRoomSheet', liveRx);
     }
     
     window.addEventListener('hashchange', showTab);
@@ -3189,13 +2621,7 @@
     document.getElementById('txImageInput').addEventListener('change', handleImageSelect);
     document.getElementById('txEncodeBtn').addEventListener('click', handleEncode);
     document.getElementById('txMode').addEventListener('change', () => { updateModeInfo(); if (txSource) fitImage(); });
-    document.getElementById('txAdvancedToggle').addEventListener('click', toggleAdvanced);
     updateModeInfo();
-    
-    function toggleAdvanced() {
-        const shown = document.getElementById('txAdvanced').classList.toggle('show');
-        document.getElementById('txAdvancedToggle').textContent = (shown ? '▼ ' : '▶ ') + T.tx_advanced;
-    }
     
     // Durée de l'image, en secondes
     function modeSeconds(mode) {
@@ -3512,11 +2938,7 @@
         
         setTimeout(() => {                    // laisse le message s'afficher
             try {
-                const samples = encodeSignal(txPixels, modeName, {
-                    includeVIS: document.getElementById('txVIS').checked,
-                    includeCalibration: document.getElementById('txCalibration').checked,
-                    room: document.getElementById('txRoom').value
-                });
+                const samples = encodeSignal(txPixels, modeName, { includeVIS: true, includeCalibration: true, room: 'noise' });
                 const blob = new Blob([wavBuffer([samples], samples.length, SAMPLE_RATE)], { type: 'audio/wav' });
                 downloadBlob(blob, `sstv_${modeName}_${Date.now()}.wav`);
                 status.textContent = T.tx_done((samples.length / SAMPLE_RATE).toFixed(1), Math.round(blob.size / 1024));
@@ -3534,8 +2956,8 @@
     // ==========================================================================
     // AUDIO EN DIRECT (MICRO)
     // Le micro est pris tel qu'il est : fréquence d'échantillonnage et voies
-    // fournies par le navigateur, sans contrainte ; seuls les traitements vocaux
-    // (annulation d'écho, réduction de bruit, gain automatique) sont coupés.
+    // fournies par le navigateur, sans contrainte ; l'annulation d'écho et
+    // la réduction de bruit sont coupées, le gain automatique est actif.
     // La chaîne de décodage (VIS, synchro, lecture des lignes) est celle du
     // mode fichier, appliquée au fil de l'eau sur une piste de fréquence.
     // ==========================================================================
@@ -3608,8 +3030,6 @@
     checkMic();
     document.getElementById('replayBtn').addEventListener('click', () => document.getElementById('replayInput').click());
     document.getElementById('replayInput').addEventListener('change', startReplay);
-    document.getElementById('micRaw').addEventListener('click', () => setCapture('raw'));
-    document.getElementById('micAgc').addEventListener('click', () => setCapture('agc'));
     document.getElementById('stopLiveBtn').addEventListener('click', stopLiveAudio);
     document.getElementById('liveSaveBtn').addEventListener('click', saveLiveImage);
     document.getElementById('liveFindBtn').addEventListener('click', findLiveRoom);
@@ -3731,54 +3151,18 @@
         liveRain(null);
     }
     
-    // Prise de son : 'raw' (aucun traitement) ou 'agc' (gain automatique seul).
-    // Annulation d'écho et réduction de bruit toujours coupées.
-    let micCapture = 'raw';
-    try { if (localStorage.getItem('sstvMic') === 'agc') micCapture = 'agc'; } catch (e) { /* stockage refusé */ }
-    
-    function showCapture() {
-        document.getElementById('micRaw').setAttribute('aria-pressed', micCapture === 'raw');
-        document.getElementById('micAgc').setAttribute('aria-pressed', micCapture === 'agc');
-    }
-    
-    showCapture();
-    
-    // Changement pendant la réception : micro rouvert, même chaîne de décodage
-    async function setCapture(capture) {
-        if (capture === micCapture) return;
-        micCapture = capture;
-        showCapture();
-        try { localStorage.setItem('sstvMic', capture); } catch (e) { /* stockage refusé */ }
-        if (liveState !== 'receiving' || liveReplay) return;
-        const buttons = ['micRaw', 'micAgc', 'stopLiveBtn'].map(id => document.getElementById(id));
-        buttons.forEach(b => { b.disabled = true; });
-        try {
-            closeMic();
-            await openMic();
-            micSource = liveAudioContext.createMediaStreamSource(liveMediaStream);
-            micSource.connect(liveTapNode);
-            micHeardAt = micSoundAt = performance.now();
-            buttons.forEach(b => { b.disabled = false; });
-        } catch (err) {
-            console.error(err);
-            buttons.forEach(b => { b.disabled = false; });
-            stopLiveAudio();
-            setMicProblem(micMessage(err), true);
-        }
-    }
-    
     // Traitements réellement appliqués par l'appareil
     function captureState(track) {
         const s = track.getSettings ? track.getSettings() : {}, on = [];
         if (s.autoGainControl) on.push(T.agc);
         if (s.noiseSuppression) on.push(T.noise_reduction);
         if (s.echoCancellation) on.push(T.echo_cancel);
-        return on.length ? on.join(' + ') : 'RAW';
+        return on.length ? on.join(' + ') : T.no_agc;
     }
     
     async function openMic() {
         liveMediaStream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: micCapture === 'agc' }
+            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
         });
         const track = liveMediaStream.getAudioTracks()[0];
         track.onended = () => {                // micro débranché ou autorisation retirée
