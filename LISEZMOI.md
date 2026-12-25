@@ -24,9 +24,9 @@ Nous avons préféré écouter la pièce.
 
 ## La preuve par l'adversité
 
-![Image reçue au micro, avec l'écho de la pièce et le bruit de la climatisation](photo_rx_echo_clim.png)
+![Image reçue au micro d'un téléphone posé à plat, écho corrigé automatiquement](photo_rx.png)
 
-*Réception réelle au micro : écho de la pièce et climatisation en marche. Aucun câble n'a été maltraité pendant cette prise de vue.*
+*Réception réelle : un téléphone posé à plat, l'écho de la pièce, et personne pour toucher à quoi que ce soit. Aucun câble n'a été maltraité pendant cette prise de vue.*
 
 ## Le principe, exposé aux mortels
 
@@ -55,7 +55,7 @@ Le bouton **🧠 Retrouver la pièce** la déduit, après STOP, de l'image elle-
 
 ## Émission (TX)
 
-![Onglet TX, version 8.1](screenshot_sstv_tx_8.1.png)
+![Onglet TX, version 8.6](screenshot_sstv_tx.png)
 
 | Fonction | Description |
 |---|---|
@@ -67,7 +67,7 @@ Le bouton **🧠 Retrouver la pièce** la déduit, après STOP, de l'image elle-
 
 ## Réception (RX)
 
-![Onglet RX, version 8.1 : écho simulé, mesuré puis corrigé](screenshot_sstv_rx_8.1.png)
+![Onglet RX, version 8.6 : écho simulé, mesuré puis corrigé, images reçues en vignettes](screenshot_sstv_rx.png)
 
 | Fonction | Description |
 |---|---|

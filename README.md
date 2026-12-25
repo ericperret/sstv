@@ -24,9 +24,9 @@ We chose to listen to the room instead.
 
 ## Proof by adversity
 
-![Picture received through a microphone, with room echo and air-conditioning noise](photo_rx_echo_clim.png)
+![Picture received by the microphone of a phone lying flat, echo corrected automatically](photo_rx.png)
 
-*Real microphone reception: room echo, air conditioning running. No cable was harmed in the making of this picture.*
+*Real reception: a phone lying flat, the echo of the room, and nobody touching anything. No cable was harmed in the making of this picture.*
 
 ## The principle, for mere mortals
 
@@ -55,7 +55,7 @@ The **🧠 Find the room** button derives it, after STOP, from the picture itsel
 
 ## Transmission (TX)
 
-![TX tab, version 8.1](screenshot_sstv_tx_8.1.png)
+![TX tab, version 8.6](screenshot_sstv_tx.png)
 
 | Feature | Description |
 |---|---|
@@ -67,7 +67,7 @@ The **🧠 Find the room** button derives it, after STOP, from the picture itsel
 
 ## Reception (RX)
 
-![RX tab, version 8.1: simulated echo, measured then corrected](screenshot_sstv_rx_8.1.png)
+![RX tab, version 8.6: simulated echo, measured then corrected, received pictures as thumbnails](screenshot_sstv_rx.png)
 
 | Feature | Description |
 |---|---|
