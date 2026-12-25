@@ -6,7 +6,7 @@
                WAV (TX), décodage d'un fichier WAV avec diagnostic (RX) ou du
                micro en direct ; modes Robot, Martin, Scottie, PD
   Auteur     : Eric PERRET
-  Version    : 6.1
+  Version    : 8.0
   Date       : 2026-12-25
   Plateforme : HTML / CSS / JavaScript, Web Audio, fichier unique, aucune librairie
   Adresses   : #tx émission, #rx réception d'un fichier, #micro réception au micro
@@ -38,6 +38,17 @@
                      pièce sur ce signal et corrige toute la suite
     6.1 (2026-12-25) onglet micro : relecture d'un WAV enregistré comme s'il
                      arrivait par le micro, en temps réel ou huit fois plus vite
+    7.1 (2026-12-25) mesure de la pièce : balayage de fréquence pure de 1000 à
+                     2500 Hz aller et retour, ou bruit blanc ; deux passages de
+                     5 s séparés de 5 s de pause, chacun suffit : le temps de
+                     lancer la lecture et la réception ; bruit court de 2 s ;
+                     écart d'horloge estimé à quelques ppm près ; filtre de
+                     330 ms ; fiche de la pièce : échogramme, durée de
+                     réverbération, part de son direct
+    8.0 (2026-12-25) « Retrouver la pièce » : écho corrigé sur un enregistrement
+                     (fichier, ou micro après STOP) sans signal de mesure, en
+                     Robot36 ; recherche répartie sur tous les cœurs, image
+                     améliorée à chaque progrès
   Historique de l'émetteur :
     4.0 (2026-01-17) version initiale multi-mode
     4.1 (2026-10-17) VIS conforme (bit de start, 7 bits, parité paire) ;
@@ -139,7 +150,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SSTV v6.1</title>
+    <title>SSTV v8.0</title>
     <style>
         body {
             font-family: 'Consolas', 'Monaco', monospace;
@@ -416,7 +427,14 @@
             <span data-t="mode_label"></span>
             <select id="txMode"></select>
             <div id="txModeInfo" class="mode-info"></div>
-            <label class="option"><input type="checkbox" id="txRoom"> <span data-t="tx_opt_room"></span></label>
+            <div style="margin:8px 0;"><span data-t="tx_room"></span>
+                <select id="txRoom">
+                    <option value="" data-t="tx_room_none"></option>
+                    <option value="sweep" data-t="tx_room_sweep"></option>
+                    <option value="noise" data-t="tx_room_noise"></option>
+                    <option value="short" data-t="tx_room_short"></option>
+                </select>
+            </div>
             <button id="txAdvancedToggle" class="advanced-toggle"></button>
             <div id="txAdvanced" class="advanced-options">
                 <label class="option"><input type="checkbox" id="txVIS" checked> <span data-t="tx_opt_vis"></span></label>
@@ -455,6 +473,8 @@
             <canvas id="canvas" width="320" height="240"></canvas>
             <div style="text-align:center;">
                 <button id="saveBtn" disabled style="border-color:#5cc8d6;color:#5cc8d6;" data-t="save_png"></button>
+                <button id="findBtn" disabled data-t="find_room"></button>
+                <div id="findText" style="font-size:13px;min-height:1.4em;color:#5cc8d6;"></div>
             </div>
         </div>
         
@@ -463,6 +483,10 @@
             <span data-t="mode_label"></span>
             <select id="forceMode"></select>
             <table id="results" class="results"></table>
+            <div id="fileRoomSheet" hidden>
+                <div style="font-size:12px;text-align:center;margin:6px 0;"></div>
+                <canvas class="plot" height="140"></canvas>
+            </div>
         </div>
         
         <div class="control-group">
@@ -521,6 +545,10 @@
             <div id="levelText" style="font-size:13px;text-align:center;margin:4px 0 0;">-- dBFS</div>
             <div id="liveSync" style="font-size:13px;text-align:center;margin:4px 0 0;min-height:1.4em;"></div>
             <div id="liveRoomState" style="font-size:14px;text-align:center;margin:4px 0 0;color:#5cc8d6;"></div>
+            <div id="liveRoomSheet" hidden>
+                <div style="font-size:12px;text-align:center;margin:6px 0;"></div>
+                <canvas class="plot" height="140"></canvas>
+            </div>
             <div id="liveEcho" class="warn" style="font-size:14px;text-align:center;margin:4px 0 0;"></div>
         </div>
         
@@ -533,6 +561,7 @@
             <div style="text-align:center;margin-top:10px;">
                 <button id="liveSaveBtn" style="border-color:#5cc8d6;color:#5cc8d6;" data-t="save_png"></button>
                 <button id="liveClearBtn" data-t="clear"></button>
+                <button id="liveFindBtn" disabled data-t="find_room"></button>
                 <button id="liveRecordBtn" disabled data-t="rec_start"></button>
             </div>
         </div>
@@ -549,15 +578,16 @@
     const LANG = (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en';
     const TEXT = {
         fr: {
-            title: 'SSTV v6.1',
+            title: 'SSTV v8.0',
             h1: '📡 SSTV — émission et réception',
-            subtitle: 'Version 6.1 — Robot, Martin, Scottie, PD',
+            subtitle: 'Version 8.0 — Robot, Martin, Scottie, PD',
             tab_tx: '📤 TX', tab_rx: '📥 RX', src_file: '📁 Fichier WAV', src_micro: '🎤 Micro',
             tx_h_image: '1. Charger une image', tx_h_mode: '2. Mode SSTV', tx_h_encode: '3. Encoder et télécharger',
             tx_advanced: 'Options avancées',
             tx_opt_vis: 'Inclure le code VIS (détection automatique)',
             tx_opt_cal: 'Mire de calibration (1 s à 1900 Hz)',
-            tx_opt_room: 'Mesure de la pièce : 2 s de signal connu avant l\'image, pour la correction d\'écho du RX',
+            tx_room: 'Mesure de la pièce : ', tx_room_none: 'Aucune', tx_room_sweep: 'Balayage : 5 s, pause 5 s, 5 s',
+            tx_room_noise: 'Bruit blanc : 5 s, pause 5 s, 5 s', tx_room_short: 'Bruit court : 2 s',
             tx_encode: '🎵 Encoder en SSTV',
             tx_mode_info: (w, h, c, t) => `Résolution : ${w}×${h} | Couleur : ${c} | Durée : ~${t} s`,
             tx_loaded: (w, h, mw, mh) => `Image chargée : ${w}×${h} → ${mw}×${mh}`,
@@ -588,9 +618,15 @@
             mic_nodata: 'Micro ouvert, mais aucun son ne parvient à la page',
             mic_silent: name => `Micro silencieux ou coupé : ${name}`,
             mic_on: (name, rate, state) => `Micro actif : ${name}, ${rate} Hz, ${state}`,
-            echo: 'Signal propre mais synchros brouillées : écho de la pièce. Émettre avec l\'option « Mesure de la pièce ».',
+            echo: 'Signal propre mais synchros brouillées : écho de la pièce. Après STOP : « Retrouver la pièce ».',
             room_ok: db => `Pièce mesurée : écho corrigé (reste ${db} dB)`, room_none: 'Pièce mesurée : pas d\'écho à corriger', room: 'Correction d\'écho, reste',
             replay: '📂 WAV comme au micro', replaying: (name, t, d) => `Relecture : ${name}, ${t} / ${d} s`,
+            h_room: 'Pièce mesurée : énergie reçue (dB) selon le retard',
+            room_sheet: (rt, d, c, ppm) => `Réverbération RT60 ${rt} s, direct / réverbéré ${d} dB, centre d\'énergie ${c} ms, horloge ${ppm} ppm`,
+            find_room: '🧠 Retrouver la pièce', find_stop: '■ Arrêter la recherche',
+            find_lines: n => `Analyse des lignes, ${n} cœurs`,
+            find_run: (n, k, s, db, ok) => `Recherche sur ${n} cœurs : ${k} essais, ${s} s, meilleur résidu ${db} dB${ok ? ' ✓' : ''}`,
+            find_ok: db => `Pièce retrouvée dans l\'enregistrement, résidu ${db} dB`, find_none: 'Pièce non retrouvée (Robot36 seulement)',
             agc: 'CAG', noise_reduction: 'réduction de bruit', echo_cancel: 'annulation d\'écho',
             sync_search: 'Synchro : recherche',
             sync_state: (snr, m, n) => `Synchro : S/B ${snr} dB, ${m} lignes mesurées sur ${n}`,
@@ -611,15 +647,16 @@
             meas_a: 'A :', meas_b: 'B :', meas_d: 'Δt ='
         },
         en: {
-            title: 'SSTV v6.1',
+            title: 'SSTV v8.0',
             h1: '📡 SSTV — transmit and receive',
-            subtitle: 'Version 6.1 — Robot, Martin, Scottie, PD',
+            subtitle: 'Version 8.0 — Robot, Martin, Scottie, PD',
             tab_tx: '📤 TX', tab_rx: '📥 RX', src_file: '📁 WAV file', src_micro: '🎤 Microphone',
             tx_h_image: '1. Load an image', tx_h_mode: '2. SSTV mode', tx_h_encode: '3. Encode and download',
             tx_advanced: 'Advanced options',
             tx_opt_vis: 'Include the VIS code (automatic detection)',
             tx_opt_cal: 'Calibration tone (1 s at 1900 Hz)',
-            tx_opt_room: 'Room measurement: 2 s of known signal before the image, for the RX echo correction',
+            tx_room: 'Room measurement: ', tx_room_none: 'None', tx_room_sweep: 'Sweep: 5 s, 5 s pause, 5 s',
+            tx_room_noise: 'White noise: 5 s, 5 s pause, 5 s', tx_room_short: 'Short noise: 2 s',
             tx_encode: '🎵 Encode to SSTV',
             tx_mode_info: (w, h, c, t) => `Resolution: ${w}×${h} | Colour: ${c} | Duration: ~${t} s`,
             tx_loaded: (w, h, mw, mh) => `Image loaded: ${w}×${h} → ${mw}×${mh}`,
@@ -650,9 +687,15 @@
             mic_nodata: 'Microphone open, but no sound reaches the page',
             mic_silent: name => `Microphone silent or muted: ${name}`,
             mic_on: (name, rate, state) => `Microphone active: ${name}, ${rate} Hz, ${state}`,
-            echo: 'Clean signal but blurred sync: room echo. Transmit with the "Room measurement" option.',
+            echo: 'Clean signal but blurred sync: room echo. After STOP: "Find the room".',
             room_ok: db => `Room measured: echo corrected (${db} dB left)`, room_none: 'Room measured: no echo to correct', room: 'Echo correction, residue',
             replay: '📂 WAV as microphone', replaying: (name, t, d) => `Replay: ${name}, ${t} / ${d} s`,
+            h_room: 'Measured room: received energy (dB) against delay',
+            room_sheet: (rt, d, c, ppm) => `Reverberation RT60 ${rt} s, direct / reverberant ${d} dB, centre time ${c} ms, clock ${ppm} ppm`,
+            find_room: '🧠 Find the room', find_stop: '■ Stop searching',
+            find_lines: n => `Analysing lines, ${n} cores`,
+            find_run: (n, k, s, db, ok) => `Searching on ${n} cores: ${k} tries, ${s} s, best residue ${db} dB${ok ? ' ✓' : ''}`,
+            find_ok: db => `Room found in the recording, residue ${db} dB`, find_none: 'Room not found (Robot36 only)',
             agc: 'AGC', noise_reduction: 'noise reduction', echo_cancel: 'echo cancellation',
             sync_search: 'Sync: searching',
             sync_state: (snr, m, n) => `Sync: S/N ${snr} dB, ${m} lines measured out of ${n}`,
@@ -790,6 +833,7 @@
     
     document.getElementById('fileInput').addEventListener('change', handleFileSelect);
     document.getElementById('forceMode').addEventListener('change', runFile);
+    document.getElementById('findBtn').addEventListener('click', findFileRoom);
     document.getElementById('saveBtn').addEventListener('click', saveImage);
     document.getElementById('zoomRange').addEventListener('input', drawFreq);
     document.getElementById('offsetRange').addEventListener('input', drawFreq);
@@ -824,6 +868,9 @@
                 sampleRate = wav.rate;
                 wavFormat = wav.format;
                 fileRx = null;
+                stopRoomSearch();
+                document.getElementById('findText').textContent = '';
+                document.getElementById('findBtn').disabled = false;
                 const info = document.getElementById('fileInfo');
                 info.style.display = 'block';
                 info.textContent = T.file_info(sampleRate, wavFormat.channels, wavFormat.bits, (audioData.length / sampleRate).toFixed(2));
@@ -1166,30 +1213,65 @@
     
     // ==========================================================================
     // MESURE DE LA PIÈCE ET CORRECTION D'ÉCHO
-    // L'émetteur peut placer avant le VIS deux secondes d'un signal connu. Le
-    // récepteur le reconnaît, calcule le filtre qui le rend identique à
-    // l'original, puis applique ce filtre à tout ce qui suit. Rien n'est écarté :
-    // les échos sont remis en phase avec le son direct. Calculs en bande de base
-    // complexe, centrée sur 1750 Hz, à environ 3 kHz.
+    // L'émetteur peut placer avant le VIS un signal connu. Le récepteur le
+    // reconnaît, en déduit la réponse de la pièce et le filtre qui la compense,
+    // puis applique ce filtre à tout ce qui suit. Rien n'est écarté : les échos
+    // sont remis en phase avec le son direct. Calculs en bande de base complexe,
+    // centrée sur 1750 Hz, à environ 3 kHz.
     // ==========================================================================
     
-    const ROOM_MS = 2000;
     const ROOM_CENTER = 1750;
-    const ROOM_ECHO_MS = 250;                 // longueur du filtre
+    const ROOM_FILTER_MS = 330;               // longueur du filtre correcteur
+    const ROOM_RESPONSE_MS = 400;             // longueur de la réponse mesurée
+    const ROOM_PAUSE_MS = 5000;               // entre les deux passages
     
-    // Une fréquence par milliseconde, de 1100 à 2300 Hz, suite pseudo-aléatoire fixe
-    const ROOM_TONES = (() => {
-        const f = new Float64Array(ROOM_MS);
-        let x = 20261225;
-        for (let i = 0; i < ROOM_MS; i++) {
-            x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
-            f[i] = 1100 + 1200 * (x >>> 16) / 65535;
-        }
-        return f;
+    // Signaux de mesure : une fréquence par milliseconde, enveloppe constante
+    const ROOM_SIGNALS = (() => {
+        const noise = (ms, seed) => {           // suite pseudo-aléatoire fixe, 1100 à 2300 Hz
+            const f = new Float64Array(ms);
+            let x = seed;
+            for (let i = 0; i < ms; i++) {
+                x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+                f[i] = 1100 + 1200 * (x >>> 16) / 65535;
+            }
+            return f;
+        };
+        // Fréquence pure de 1000 à 2500 Hz, montée puis descente en 5 s : l'aller et
+        // le retour séparent l'écart d'horloge du retard des échos
+        const sweep = Float64Array.from({ length: 5000 }, (_, i) => 1000 + 1500 * (i < 2500 ? i + 0.5 : 4999.5 - i) / 2500);
+        return { sweep, noise: noise(5000, 7654321), short: noise(2000, 20261225) };
     })();
     
-    function writeRoomSignal(w) {
-        for (const f of ROOM_TONES) w.tone(f, 1);
+    // Deux passages identiques séparés d'une pause : chacun suffit au récepteur,
+    // le premier laisse le temps de lancer la lecture et la réception
+    function writeRoomMeasure(w, name) {
+        writeRoomSignal(w, name);
+        if (name === 'short') return;
+        w.t += ROOM_PAUSE_MS;
+        w.n = Math.round(w.t * w.fs / 1000);
+        w.reserve(w.n);
+        writeRoomSignal(w, name);
+    }
+    
+    function writeRoomSignal(w, name) {
+        const tones = ROOM_SIGNALS[name], end = Math.round((w.t + tones.length) * w.fs / 1000);
+        const x = roomWave(tones, w.fs, 1, end - w.n);
+        w.reserve(end);
+        for (let i = 0; i < x.length; i++) w.buf[w.n++] = AMPLITUDE * x[i];
+        w.t += tones.length;
+        w.phase = 0;
+    }
+    
+    // Signal de mesure, phase exacte à tout instant ; speed : rapport des horloges
+    function roomWave(tones, rate, speed, n) {
+        const count = tones.length, start = new Float64Array(count), x = new Float64Array(n);
+        let ph = 0;
+        for (let i = 0; i < count; i++) { start[i] = ph; ph = (ph + 2 * Math.PI * tones[i] / 1000) % (2 * Math.PI); }
+        for (let i = 0; i < n; i++) {
+            const ms = i / rate * 1000 * speed, k = Math.min(count - 1, Math.floor(ms));
+            x[i] = Math.sin(start[k] + 2 * Math.PI * tones[k] * (ms - k) / 1000);
+        }
+        return x;
     }
     
     // Audio -> bande de base ; filtre calculé aux seuls instants de sortie
@@ -1230,110 +1312,185 @@
     };
     
     // Signal de mesure en bande de base à la cadence 'fs', horloge décalée de 'ppm'
-    function roomTemplate(fs, ppm) {
-        const rate = fs * 4, n = Math.floor(ROOM_MS / 1000 * rate), x = new Float64Array(n + 200);
-        let ph = 0;
-        const start = new Float64Array(ROOM_MS + 1);          // phase au début de chaque ms
-        for (let i = 0; i < ROOM_MS; i++) { start[i] = ph; ph += 2 * Math.PI * ROOM_TONES[i] / 1000; }
-        for (let i = 0; i < n; i++) {
-            const ms = i / rate * 1000 * (1 + ppm * 1e-6), k = Math.min(ROOM_MS - 1, Math.floor(ms));
-            x[i] = Math.sin(start[k] + 2 * Math.PI * ROOM_TONES[k] * (ms - k) / 1000);
-        }
+    function roomTemplate(tones, fs, ppm) {
+        const rate = fs * 4, n = Math.floor(tones.length / 1000 * rate), x = new Float64Array(n + 200);
+        x.set(roomWave(tones, rate, 1 + ppm * 1e-6, n));
         const bb = new Baseband(rate), { re, im } = bb.process(x), lead = Math.round((bb.n - 1) / 2 / 4);
         return { re: Float64Array.from(re.slice(lead)), im: Float64Array.from(im.slice(lead)) };
     }
     
-    // Transformée de Fourier rapide sur place, longueur puissance de deux
+    // Transformée de Fourier rapide sur place, longueur puissance de deux ;
+    // tables gardées par longueur
     function fft(re, im) {
-        const N = re.length;
-        for (let i = 1, j = 0; i < N; i++) {
-            let k = N >> 1;
-            for (; j & k; k >>= 1) j ^= k;
-            j ^= k;
-            if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+        const N = re.length, tables = fft.tables || (fft.tables = {});
+        let t = tables[N];
+        if (!t) {
+            t = tables[N] = { c: new Float64Array(N / 2), s: new Float64Array(N / 2), r: new Uint32Array(N) };
+            for (let k = 0; k < N / 2; k++) { t.c[k] = Math.cos(2 * Math.PI * k / N); t.s[k] = -Math.sin(2 * Math.PI * k / N); }
+            for (let k = 1; k < N; k++) t.r[k] = (t.r[k >> 1] >> 1) | (k & 1 ? N >> 1 : 0);
         }
-        for (let len = 2; len <= N; len <<= 1) {
-            const h = len / 2;
-            for (let k = 0; k < h; k++) {
-                const a = -2 * Math.PI * k / len, c = Math.cos(a), s = Math.sin(a);
-                for (let p = k; p < N; p += len) {
-                    const q = p + h, u = re[q] * c - im[q] * s, v = re[q] * s + im[q] * c;
-                    re[q] = re[p] - u; im[q] = im[p] - v;
-                    re[p] += u; im[p] += v;
+        const { c, s, r } = t;
+        for (let k = 0; k < N; k++) {
+            const j = r[k];
+            if (k < j) { const a = re[k], b = im[k]; re[k] = re[j]; im[k] = im[j]; re[j] = a; im[j] = b; }
+        }
+        for (let h = 1; h < N; h <<= 1) {
+            const step = N / (2 * h);
+            for (let p = 0; p < N; p += 2 * h) {
+                for (let k = 0, w = 0; k < h; k++, w += step) {
+                    const a = p + k, b = a + h, u = re[b] * c[w] - im[b] * s[w], v = re[b] * s[w] + im[b] * c[w];
+                    re[b] = re[a] - u; im[b] = im[a] - v;
+                    re[a] += u; im[a] += v;
                 }
             }
         }
     }
     
-    // Filtre correcteur (moindres carrés). x : signal reçu à partir de L avant le
-    // début de la mesure ; targets : signal connu, une version par écart
-    // d'horloge. Fonction autonome : elle s'exécute aussi dans un Worker.
-    function solveRoom({ xr, xi, L, N, targets, delays }) {
-        const A = new Float64Array(L * L), B = new Float64Array(L * L);
-        let power = 0;
-        for (let i = 0; i < N + L; i++) power += xr[i] * xr[i] + xi[i] * xi[i];
-        // Matrice de covariance, chaque diagonale par récurrence
-        for (let d = 0; d < L; d++) {
-            let r = 0, m = 0;
-            for (let n = L; n < N + L; n++) {
-                r += xr[n] * xr[n - d] + xi[n] * xi[n - d];
-                m += xr[n] * xi[n - d] - xi[n] * xr[n - d];
-            }
-            for (let a = 0; a + d < L; a++) {
-                A[(a + d) * L + a] = r; B[(a + d) * L + a] = -m;
-                const e = N + L - 1 - a, s = L - 1 - a, pr = s >= d ? xr[s - d] : 0, pi = s >= d ? xi[s - d] : 0;
-                r += xr[s] * pr + xi[s] * pi - xr[e] * xr[e - d] - xi[e] * xi[e - d];
-                m += xr[s] * pi - xi[s] * pr - xr[e] * xi[e - d] + xi[e] * xr[e - d];
-            }
+    // Corrélation de b par a pour les retards 0 à L-1 : somme de conj(a[n-l]) b[n],
+    // à partir des transformées ; 'from' décale le premier retard
+    function crossCorrelation(A, B, from, L) {
+        const P = A.re.length, re = new Float64Array(P), im = new Float64Array(P);
+        for (let k = 0; k < P; k++) {         // conjugué, pour une transformée directe
+            re[k] = A.re[k] * B.re[k] + A.im[k] * B.im[k];
+            im[k] = -(A.re[k] * B.im[k] - A.im[k] * B.re[k]);
         }
-        for (let a = 0; a < L; a++) A[a * L + a] += 0.003 * N * power / (N + L);
-        // Décomposition de Cholesky
-        for (let i = 0; i < L; i++) {
-            for (let j = 0; j <= i; j++) {
-                let r = A[i * L + j], m = B[i * L + j];
-                for (let k = 0, I = i * L, J = j * L; k < j; k++) {
-                    r -= A[I + k] * A[J + k] + B[I + k] * B[J + k];
-                    m -= B[I + k] * A[J + k] - A[I + k] * B[J + k];
+        fft(re, im);
+        const r = new Float64Array(L), m = new Float64Array(L);
+        for (let l = 0; l < L; l++) { const i = (l + from + P) % P; r[l] = re[i] / P; m[l] = -im[i] / P; }
+        return { re: r, im: m };
+    }
+    
+    // Système de Toeplitz hermitien R w = p par gradient conjugué, produits par
+    // transformée de Fourier ; auto : autocorrélation, retards 0 à L-1
+    function solveToeplitz(auto, p, reg, steps) {
+        const L = p.re.length;
+        let P = 1;
+        while (P < 2 * L) P <<= 1;
+        const cr = new Float64Array(P), ci = new Float64Array(P);
+        for (let l = 0; l < L; l++) {
+            cr[l] = auto.re[l]; ci[l] = auto.im[l];
+            if (l) { cr[P - l] = auto.re[l]; ci[P - l] = -auto.im[l]; }
+        }
+        cr[0] = auto.re[0] * (1 + reg); ci[0] = 0;
+        fft(cr, ci);
+        const xr = new Float64Array(L), xi = new Float64Array(L);
+        const rr = Float64Array.from(p.re), ri = Float64Array.from(p.im), dr = Float64Array.from(rr), di = Float64Array.from(ri);
+        const tr = new Float64Array(P), ti = new Float64Array(P);
+        let e = 0;
+        for (let l = 0; l < L; l++) e += rr[l] * rr[l] + ri[l] * ri[l];
+        const e0 = e;
+        for (let s = 0; s < steps && e > 1e-10 * e0; s++) {
+            tr.fill(0); ti.fill(0); tr.set(dr); ti.set(di);
+            fft(tr, ti);
+            for (let k = 0; k < P; k++) {
+                const a = tr[k] * cr[k] - ti[k] * ci[k];
+                ti[k] = -(tr[k] * ci[k] + ti[k] * cr[k]); tr[k] = a;
+            }
+            fft(tr, ti);
+            let q = 0;
+            for (let l = 0; l < L; l++) { tr[l] /= P; ti[l] /= -P; q += dr[l] * tr[l] + di[l] * ti[l]; }
+            const a = e / q;
+            let n = 0;
+            for (let l = 0; l < L; l++) {
+                xr[l] += a * dr[l]; xi[l] += a * di[l];
+                rr[l] -= a * tr[l]; ri[l] -= a * ti[l];
+                n += rr[l] * rr[l] + ri[l] * ri[l];
+            }
+            const b = n / e;
+            e = n;
+            for (let l = 0; l < L; l++) { dr[l] = rr[l] + b * dr[l]; di[l] = ri[l] + b * di[l]; }
+        }
+        let gain = 0;
+        for (let l = 0; l < L; l++) gain += xr[l] * p.re[l] + xi[l] * p.im[l];
+        return { re: xr, im: xi, gain };
+    }
+    
+    // Pièce apprise sur le signal de mesure. x : signal reçu, son début étant à
+    // l'indice 'lead' ; N : durée de la mesure. S'exécute aussi dans un Worker.
+    //  - écart d'horloge : celui qui explique le mieux la mesure
+    //  - filtre correcteur w (moindres carrés)
+    //  - réponse de la pièce h, d'où réverbération et part de son direct
+    function learnRoom({ xr, xi, lead, N, tones, fs, filterLength, responseLength }) {
+        const L = filterLength;
+        const stage = M => {
+            const size = lead + M;
+            let P = 1;
+            while (P < size + L) P <<= 1;
+            const transform = (re, im, shift) => {
+                const X = { re: new Float64Array(P), im: new Float64Array(P) };
+                X.re.set(re, shift); X.im.set(im, shift);
+                X.energy = 0;
+                for (let i = 0; i < P; i++) X.energy += X.re[i] * X.re[i] + X.im[i] * X.im[i];
+                fft(X.re, X.im);
+                return X;
+            };
+            const X = transform(xr.subarray(0, size), xi.subarray(0, size), 0), auto = crossCorrelation(X, X, 0, L);
+            const attempt = (ppm, delays, steps) => {
+                const t = roomTemplate(tones.slice(0, Math.ceil(M / fs * 1000)), fs, ppm);
+                const S = transform(t.re.subarray(0, M), t.im.subarray(0, M), lead);
+                let best = null;
+                for (const D of delays) {
+                    const w = solveToeplitz(auto, crossCorrelation(X, S, -D, L), 0.003, steps);
+                    const error = Math.max(1e-4, 1 - w.gain / S.energy);
+                    if (!best || error < best.error) best = { ppm, D, w, S, error };
                 }
-                if (i === j) { A[i * L + i] = Math.sqrt(Math.max(r, 1e-12)); B[i * L + i] = 0; }
-                else { A[i * L + j] = r / A[j * L + j]; B[i * L + j] = m / A[j * L + j]; }
+                return best;
+            };
+            return { X, attempt };
+        };
+        // Écart d'horloge : balayé sur ±250 ppm, assez finement pour la durée de la
+        // mesure (la phase tourne d'autant plus vite qu'elle est longue), puis affiné
+        const mid = [Math.round(0.5 * L)];
+        const { X, attempt } = stage(N);
+        const scan = (centre, span, step) => {
+            let best = null;
+            for (let p = centre - span; p <= centre + span; p += step) {
+                const a = attempt(p, mid, 25);
+                if (!best || a.error < best.error) best = a;
             }
+            return best.ppm;
+        };
+        const step = Math.min(50, 125000 / tones.length);
+        let ppm = scan(0, 250, step);
+        for (let s = step / 3; s > 1; s /= 3) ppm = scan(ppm, 1.01 * 1.5 * s, 1.5 * s);
+        const best = attempt(ppm, [0.35, 0.5, 0.65].map(d => Math.round(d * L)), 150);
+        
+        // Réponse de la pièce, 50 ms avant le trajet principal comprises
+        const H = responseLength, before = Math.round(0.05 * fs), S = best.S;
+        const h = solveToeplitz(crossCorrelation(S, S, 0, H), crossCorrelation(S, X, -before, H), 0.003, 150);
+        const energy = Float64Array.from(h.re, (r, i) => r * r + h.im[i] * h.im[i]);
+        return { wr: best.w.re, wi: best.w.im, error: best.error, ppm, D: best.D, room: roomReport(energy, fs) };
+    }
+    
+    // Fiche de la pièce d'après l'énergie de sa réponse
+    function roomReport(energy, fs) {
+        const n = energy.length;
+        let top = 0;
+        for (let i = 0; i < n; i++) if (energy[i] > energy[top]) top = i;
+        // Premier trajet : première arrivée à moins de 10 dB du maximum
+        let first = 0;
+        while (energy[first] < energy[top] / 10) first++;
+        const w = Math.max(1, Math.round(0.0015 * fs));
+        // Décroissance intégrée (Schroeder), fond retiré
+        const tail = energy.slice(Math.floor(n * 0.9)), floor = tail.reduce((a, b) => a + b, 0) / tail.length;
+        const decay = new Float64Array(n + 1);
+        for (let i = n - 1; i >= first; i--) decay[i] = decay[i + 1] + Math.max(0, energy[i] - floor);
+        const dB = i => 10 * Math.log10(decay[i] / decay[first] + 1e-9);
+        let a = first, b = first;
+        while (a < n && dB(a) > -5) a++;
+        while (b < n && dB(b) > -20) b++;
+        let direct = 0, total = 0, centre = 0;
+        for (let i = first; i < n; i++) {
+            const e = Math.max(0, energy[i] - floor);
+            total += e; centre += e * (i - first);
+            if (i <= first + w) direct += e;
         }
-        let best = null;
-        for (const t of targets) for (const D of delays) {
-            const pr = new Float64Array(L), pi = new Float64Array(L);
-            let energy = 0;
-            for (let n = D; n < N; n++) {
-                const a = t.re[n - D], b = t.im[n - D], q = n + L;
-                energy += a * a + b * b;
-                for (let l = 0; l < L; l++) {
-                    pr[l] += xr[q - l] * a + xi[q - l] * b;
-                    pi[l] += xr[q - l] * b - xi[q - l] * a;
-                }
-            }
-            let gain = 0;
-            for (let i = 0; i < L; i++) {
-                let r = pr[i], m = pi[i];
-                for (let j = 0, I = i * L; j < i; j++) {
-                    r -= A[I + j] * pr[j] - B[I + j] * pi[j];
-                    m -= A[I + j] * pi[j] + B[I + j] * pr[j];
-                }
-                pr[i] = r / A[i * L + i]; pi[i] = m / A[i * L + i];
-                gain += pr[i] * pr[i] + pi[i] * pi[i];
-            }
-            const error = 1 - gain / energy;
-            if (!best || error < best.error) best = { error, D, wr: pr, wi: pi };
-        }
-        const { wr, wi } = best;
-        for (let i = L - 1; i >= 0; i--) {
-            let r = wr[i], m = wi[i];
-            for (let j = i + 1; j < L; j++) {
-                r -= A[j * L + i] * wr[j] + B[j * L + i] * wi[j];
-                m -= A[j * L + i] * wi[j] - B[j * L + i] * wr[j];
-            }
-            wr[i] = r / A[i * L + i]; wi[i] = m / A[i * L + i];
-        }
-        return best;
+        return {
+            rt60: (b - a) / fs * 60 / 15,
+            direct: 10 * Math.log10(direct / Math.max(1e-12, total - direct)),
+            centreMs: centre / total / fs * 1000,
+            energy: Array.from(energy.slice(first, first + Math.round(0.3 * fs))), rate: fs
+        };
     }
     
     // Récepteur alimenté par le signal corrigé : mêmes pistes que Receiver
@@ -1345,6 +1502,8 @@
         this.wr = filter.wr; this.wi = filter.wi;
         this.L = filter.wr.length;
         this.error = filter.error;
+        this.room = filter.room;
+        this.ppm = filter.ppm;
         this.bi = new Float64Array(2 * this.L);
         this.bq = new Float64Array(2 * this.L);
         this.pos = 0;
@@ -1376,7 +1535,7 @@
         }
     };
     
-    // Écoute du signal de mesure. onReady(récepteur corrigé) à chaque pièce apprise.
+    // Écoute des signaux de mesure. onReady(récepteur corrigé) à chaque pièce apprise.
     function RoomListener(rate, seconds, onReady) {
         this.bb = new Baseband(rate);
         this.seconds = seconds;
@@ -1384,23 +1543,28 @@
         this.re = []; this.im = [];
         this.base = 0;                            // indice du premier échantillon gardé
         this.next = 0;                            // prochaine position examinée
+        this.pending = null;                      // mesure reconnue, en cours de réception
         this.busy = false;
         this.output = null;
-        const fs = this.bb.rate, t = roomTemplate(fs, 0);
-        // Mesure découpée en 8 parties : tolère l'écart d'horloge
-        this.N = Math.floor(ROOM_MS / 1000 * fs);
-        this.part = Math.floor(this.N / 8);
-        this.parts = [];
-        for (let c = 0; c < 8; c++) {
-            const re = new Float64Array(8192), im = new Float64Array(8192);
-            let e = 0;
-            for (let i = 0; i < this.part; i++) {
-                const r = t.re[c * this.part + i], m = t.im[c * this.part + i];
-                re[c * this.part + i] = r; im[c * this.part + i] = m; e += r * r + m * m;
+        this.all = { re: [], im: [] };            // réception entière, pour la recherche après STOP
+        // Reconnaissance sur les deux premières secondes de chaque signal, en 8
+        // parties : tolère l'écart d'horloge
+        const fs = this.bb.rate;
+        this.head = Math.floor(2 * fs);
+        this.part = Math.floor(this.head / 8);
+        this.heads = Object.entries(ROOM_SIGNALS).map(([name, tones]) => {
+            const t = roomTemplate(tones.slice(0, 2000), fs, 0), parts = [];
+            for (let c = 0; c < 8; c++) {
+                const re = new Float64Array(8192), im = new Float64Array(8192);
+                let e = 0;
+                for (let i = c * this.part; i < (c + 1) * this.part; i++) {
+                    re[i] = t.re[i]; im[i] = t.im[i]; e += re[i] * re[i] + im[i] * im[i];
+                }
+                fft(re, im);
+                parts.push({ re, im, e });
             }
-            fft(re, im);
-            this.parts.push({ re, im, e });
-        }
+            return { name, tones, parts };
+        });
     }
     
     const ROOM_FOUND = 0.035;                 // énergie du trajet principal, part du total
@@ -1408,79 +1572,457 @@
     
     RoomListener.prototype.process = function (samples, wait) {
         const { re, im } = this.bb.process(samples);
-        for (let i = 0; i < re.length; i++) { this.re.push(re[i]); this.im.push(im[i]); }
-        if (this.output) this.output.process(re, im);
-        const hop = 8192 - this.N - 16;
-        while (!this.busy && this.base + this.re.length >= this.next + 8192) {
-            const at = this.search(this.next);
-            if (at < 0) { this.next += hop; continue; }
-            this.next = at + this.N;
-            this.learn(at, wait);
+        for (let i = 0; i < re.length; i++) {
+            this.re.push(re[i]); this.im.push(im[i]);
+            this.all.re.push(re[i]); this.all.im.push(im[i]);
         }
-        // Assez de passé pour une mesure en cours
-        const old = this.next - 2 * this.N - this.base;
+        const extra = this.all.re.length - this.seconds * this.bb.rate;
+        if (extra > 10 * this.bb.rate) { this.all.re.splice(0, extra); this.all.im.splice(0, extra); }
+        if (this.output) this.output.process(re, im);
+        const hop = 8192 - this.head - 16;
+        while (!this.busy) {
+            const end = this.base + this.re.length;
+            if (this.pending) {
+                const { at, N } = this.pending;
+                if (end < at + N) break;
+                this.next = at + N;
+                this.learn(this.pending, wait);
+                this.pending = null;
+                continue;
+            }
+            if (end < this.next + 8192) break;
+            this.pending = this.search(this.next);
+            if (!this.pending) this.next += hop;
+        }
+        // Passé utile à la recherche ou à la mesure en cours
+        const keep = (this.pending ? this.pending.at : this.next) - 4096, old = keep - this.base;
         if (!this.busy && old > 4096) { this.re.splice(0, old); this.im.splice(0, old); this.base += old; }
     };
     
-    // Position du signal de mesure dans les 8192 échantillons suivant 'from', ou -1
+    // Signal de mesure débutant dans les 8192 échantillons qui suivent 'from', ou null
     RoomListener.prototype.search = function (from) {
-        const o = from - this.base, xr = Float64Array.from(this.re.slice(o, o + 8192));
-        const xi = Float64Array.from(this.im.slice(o, o + 8192)), hop = 8192 - this.N;
-        const E = new Float64Array(8193), P = new Float64Array(hop);
-        for (let i = 0; i < 8192; i++) E[i + 1] = E[i] + xr[i] * xr[i] + xi[i] * xi[i];
-        if (!(E[8192] > 0)) return -1;
-        fft(xr, xi);
-        this.parts.forEach((p, c) => {
-            const r = new Float64Array(8192), m = new Float64Array(8192);
-            for (let k = 0; k < 8192; k++) {          // conjugué du produit : même sens de transformée
-                r[k] = xr[k] * p.re[k] + xi[k] * p.im[k];
-                m[k] = xr[k] * p.im[k] - xi[k] * p.re[k];
-            }
-            fft(r, m);
-            for (let i = 0; i < hop; i++) {
-                const a = i + c * this.part, e = E[a + this.part] - E[a];
-                if (e > 0) P[i] += (r[i] * r[i] + m[i] * m[i]) / (8192 * 8192) / (e * p.e) / 8;
-            }
-        });
-        let k = 0;
-        for (let i = 1; i < hop; i++) if (P[i] > P[k]) k = i;
-        this.level = P[k];
+        const o = from - this.base, X = { re: Float64Array.from(this.re.slice(o, o + 8192)), im: Float64Array.from(this.im.slice(o, o + 8192)) };
+        const hop = 8192 - this.head, E = new Float64Array(8193);
+        for (let i = 0; i < 8192; i++) E[i + 1] = E[i] + X.re[i] * X.re[i] + X.im[i] * X.im[i];
+        if (!(E[8192] > 0)) return null;
+        fft(X.re, X.im);
+        let best = null;
+        for (const { name, tones, parts } of this.heads) {
+            const level = new Float64Array(hop);
+            parts.forEach((p, c) => {
+                const r = crossCorrelation(p, X, 0, hop);
+                for (let i = 0; i < hop; i++) {
+                    const a = i + c * this.part, e = E[a + this.part] - E[a];
+                    if (e > 0) level[i] += (r.re[i] * r.re[i] + r.im[i] * r.im[i]) / (e * p.e) / 8;
+                }
+            });
+            let k = 0;
+            for (let i = 1; i < hop; i++) if (level[i] > level[k]) k = i;
+            if (!best || level[k] > best.level) best = { name, tones, k, level: level[k] };
+        }
+        this.level = best.level;
         // Pic au bord : la fenêtre suivante le verra en entier
-        return P[k] > ROOM_FOUND && k < hop - 16 ? from + k : -1;
+        if (best.level < ROOM_FOUND || best.k >= hop - 16) return null;
+        return { ...best, at: from + best.k, N: Math.floor(best.tones.length / 1000 * this.bb.rate) };
     };
     
-    RoomListener.prototype.learn = function (at, wait) {
-        const fs = this.bb.rate, L = Math.round(ROOM_ECHO_MS / 1000 * fs), N = this.N;
-        if (this.level > ROOM_DIRECT) { this.onReady(null); return; }
-        const xr = new Float64Array(N + L), xi = new Float64Array(N + L), o = at - L - this.base;
-        for (let i = 0; i < N + L; i++) { xr[i] = this.re[o + i] || 0; xi[i] = this.im[o + i] || 0; }
-        const targets = [];
-        for (let ppm = -300; ppm <= 300; ppm += 50) targets.push(roomTemplate(fs, ppm));
-        const job = { xr, xi, L, N, targets, delays: [0.35, 0.5, 0.65].map(d => Math.round(d * L)) };
+    RoomListener.prototype.learn = function ({ at, N, tones, level }, wait) {
+        const fs = this.bb.rate, lead = Math.round(0.05 * fs), size = lead + N;
+        // Rien après la mesure : le VIS, inconnu ici, fausserait l'apprentissage
+        if (level > ROOM_DIRECT) { this.onReady(null); return; }
+        const xr = new Float64Array(size), xi = new Float64Array(size), o = at - lead - this.base;
+        for (let i = 0; i < size; i++) { xr[i] = this.re[o + i] || 0; xi[i] = this.im[o + i] || 0; }
+        const job = { xr, xi, lead, N, tones, fs, filterLength: Math.round(ROOM_FILTER_MS / 1000 * fs), responseLength: Math.round(ROOM_RESPONSE_MS / 1000 * fs) };
         const done = filter => {
             this.busy = false;
             if (filter.error > 0.5) return;
-            const from = at + N, rx = new RoomReceiver(filter, fs, this.seconds, from / fs * 1000);
-            const cut = from - this.base;
+            const from = at + N, L = job.filterLength, cut = from - this.base;
+            const rx = new RoomReceiver(filter, fs, this.seconds, from / fs * 1000);
             rx.process(this.re.slice(Math.max(0, cut - L), cut), this.im.slice(Math.max(0, cut - L), cut), true);
             rx.process(this.re.slice(cut), this.im.slice(cut));
             this.output = rx;
             this.onReady(rx);
         };
         this.busy = true;
-        if (wait) { done(solveRoom(job)); return; }
+        if (wait) { done(learnRoom(job)); return; }
         // Au micro : calcul à part, la réception continue
         try {
-            const url = URL.createObjectURL(new Blob([solveRoom.toString() + '\nonmessage = e => postMessage(solveRoom(e.data));'], { type: 'application/javascript' }));
-            const worker = new Worker(url);
+            const code = [fft, crossCorrelation, solveToeplitz, roomReport, roomWave, roomTemplate, learnRoom, Baseband].map(f => f.toString()).join('\n') +
+                `\nconst ROOM_CENTER = ${ROOM_CENTER};\nBaseband.prototype.process = ${Baseband.prototype.process};\nonmessage = e => postMessage(learnRoom(e.data));`;
+            const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' })), worker = new Worker(url);
             const end = filter => { worker.terminate(); URL.revokeObjectURL(url); done(filter); };
             worker.onmessage = e => end(e.data);
-            worker.onerror = () => end(solveRoom(job));
+            worker.onerror = () => end(learnRoom(job));
             worker.postMessage(job);
         } catch (err) {
-            done(solveRoom(job));
+            done(learnRoom(job));
         }
     };
+    
+    // ==========================================================================
+    // PIÈCE RETROUVÉE SANS SIGNAL DE MESURE (Robot36, signal enregistré)
+    // 1. La synchro à 1200 Hz est sous toutes les fréquences de l'image : cette
+    //    bande donne la position et la phase d'émission de chaque ligne.
+    // 2. La réponse de la pièce (décroissante) et le signal émis (amplitude
+    //    constante, repères connus, lignes voisines semblables) sont estimés
+    //    ensemble ; chaque instant compte selon sa certitude.
+    // 3. Départs multiples, un Worker par cœur ; le meilleur est celui qui
+    //    explique le mieux le signal reçu.
+    // ==========================================================================
+    
+    const BLIND_SECONDS = 5.2;                // portion analysée
+    const BLIND_FOUND = -13.5;                // résidu (dB) d'une solution juste
+    const BLIND_MAX_SECONDS = 300;
+    
+    // Lignes d'une portion : horloge, positions possibles, phase de chaque ligne
+    function blindLines({ re, im, fs }) {
+        const N = re.length, W0 = 2 * Math.PI * (1200 - 1750) / fs, s = fs / 3000;
+        const br = new Float64Array(N), bi = new Float64Array(N), H = Math.round(30 * s), g = [];
+        for (let j = -H; j <= H; j++) g.push(Math.exp(-0.5 * (j / (9 * s)) ** 2));
+        const zr = new Float64Array(N), zi = new Float64Array(N);
+        for (let n = 0; n < N; n++) {
+            const c = Math.cos(W0 * n), d = -Math.sin(W0 * n);
+            zr[n] = re[n] * c - im[n] * d; zi[n] = re[n] * d + im[n] * c;
+        }
+        for (let n = 0; n < N; n++) {
+            let a = 0, b = 0;
+            for (let j = Math.max(-H, -n); j <= H && n + j < N; j++) { a += g[j + H] * zr[n + j]; b += g[j + H] * zi[n + j]; }
+            br[n] = a; bi[n] = b;
+        }
+        // Repliement de l'énergie : période, puis attaque de la synchro
+        const B = Math.floor(0.15 * fs);
+        let best = null;
+        for (let ppm = -300; ppm <= 300; ppm += 20) {
+            const T = 0.15 * fs * (1 + ppm * 1e-6), K = Math.floor(N / T) - 1, f = new Float64Array(B);
+            for (let k = 0; k < K; k++) for (let i = 0; i < B; i++) {
+                const q = Math.round(k * T + i);
+                f[i] += br[q] * br[q] + bi[q] * bi[q];
+            }
+            const m = f.reduce((a, b) => a + b) / B, v = f.reduce((a, b) => a + (b - m) ** 2, 0) / (m * m);
+            if (!best || v > best.v) best = { v, T, f };
+        }
+        const f = best.f, max = Math.max(...f), min = Math.min(...f);
+        let i = f.indexOf(max), c = 0;
+        while (c++ < B * 0.7 && f[((i % B) + B) % B] > min + 0.12 * (max - min)) i--;
+        const onset = i + 0.003 * fs, lo = Math.round(0.017 * fs), W = Math.round(0.117 * fs), out = [];
+        for (const dp of [0, -100, 100]) for (const dt of [-18, -28, -38, -48]) {
+            const T = best.T * (1 + dp * 1e-6), lines = [];
+            let t0 = onset + dt / 1000 * fs;
+            while (t0 < lo + 1) t0 += T;
+            for (let t = t0; t + W + 1 < N; t += T) lines.push(t);
+            // Phase commune : première composante des lignes alignées
+            const K = lines.length, th = new Float64Array(K);
+            const at = (x, t) => { const k = Math.floor(t), u = t - k; return x[k] * (1 - u) + x[k + 1] * u; };
+            const L = lines.map(t => {
+                const r = new Float64Array(lo + W), m = new Float64Array(lo + W);
+                for (let j = 0; j < lo + W; j++) { r[j] = at(br, t - lo + j); m[j] = at(bi, t - lo + j); }
+                return { r, m };
+            });
+            let ur = L[0].r.slice(), ui = L[0].m.slice(), quality = 0;
+            for (let it = 0; it < 25; it++) {
+                let nu = 0;
+                for (let j = 0; j < ur.length; j++) nu += ur[j] * ur[j] + ui[j] * ui[j];
+                quality = 0;
+                L.forEach(({ r, m }, k) => {
+                    let a = 0, b = 0, e = 0;
+                    for (let j = 0; j < r.length; j++) {
+                        a += r[j] * ur[j] + m[j] * ui[j]; b += m[j] * ur[j] - r[j] * ui[j];
+                        e += r[j] * r[j] + m[j] * m[j];
+                    }
+                    th[k] = Math.atan2(b, a);
+                    quality += Math.hypot(a, b) / Math.sqrt(nu * e) / K;
+                });
+                ur = new Float64Array(lo + W); ui = new Float64Array(lo + W);
+                L.forEach(({ r, m }, k) => {
+                    const c = Math.cos(th[k]), d = -Math.sin(th[k]);
+                    for (let j = 0; j < r.length; j++) { ur[j] += r[j] * c - m[j] * d; ui[j] += r[j] * d + m[j] * c; }
+                });
+            }
+            out.push({ T, t0, quality, lines: lines.map((t, k) => ({ t, phase: th[k] + W0 * t })) });
+        }
+        return out;
+    }
+    
+    // Une recherche : réponse h et signal s estimés tour à tour
+    function blindRoom({ re, im, fs, hyp, length, tau, J, anneal, rounds }) {
+        const N = re.length, L = Math.round(length * fs), pre = Math.round(0.02 * fs), TAU = tau * fs, TL = hyp.T;
+        let P = 1;
+        while (P < N + 2 * L) P <<= 1;
+        let Q = 1;
+        while (Q < 2 * L) Q <<= 1;
+        const F = () => new Float64Array(P), Xr = F(), Xi = F(), wt = f => 2 * Math.PI * (f - 1750) / fs;
+        let pw = 0;
+        for (let n = 0; n < N; n++) pw += re[n] * re[n] + im[n] * im[n];
+        pw = Math.sqrt(N / pw);
+        for (let n = 0; n < N; n++) { Xr[n] = re[n] * pw; Xi[n] = im[n] * pw; }
+        fft(Xr, Xi);
+        // Repères : synchro et palier, phase connue ; séparateurs, phase à estimer
+        const kr = new Float64Array(N), ki = new Float64Array(N), known = new Uint8Array(N), a1 = wt(1200), a2 = wt(1500), sy = 0.009 * fs, pe = 0.012 * fs;
+        for (const { t, phase } of hyp.lines) for (let n = Math.max(0, Math.ceil(t + 0.7)); n < t + pe - 0.7 && n < N; n++) {
+            const u = n - t, p = phase + (u < sy ? a1 * u : a1 * sy + a2 * (u - sy));
+            kr[n] = Math.cos(p); ki[n] = Math.sin(p); known[n] = 1;
+        }
+        const first = hyp.t0 - 2 * Math.ceil(hyp.t0 / TL / 2) * TL, chroma = new Uint8Array(N);
+        for (let n = 0; n < N; n++) chroma[n] = ((n - first) % TL) > 0.099 * fs ? 1 : 0;
+        const sr = Float64Array.from(kr), si = Float64Array.from(ki), hr = new Float64Array(L), hi = new Float64Array(L);
+        const Yr = F(), Yi = F(), phi = new Float64Array(N), qr = new Float64Array(N), qi = new Float64Array(N);
+        // I1/I0 : certitude d'une phase
+        const sure = k => k < 3.75
+            ? (k / 2) * (1 + k * k / 8 + k ** 4 / 192 + k ** 6 / 9216 + k ** 8 / 737280) / (1 + k * k / 4 + k ** 4 / 64 + k ** 6 / 2304 + k ** 8 / 147456)
+            : 1 - 0.5 / k - 0.125 / k / k - 0.125 / k / k / k;
+        // Transformée inverse par conjugaison
+        const inverse = (r, m) => { for (let k = 0; k < r.length; k++) m[k] = -m[k]; fft(r, m); for (let k = 0; k < r.length; k++) { r[k] /= r.length; m[k] /= -r.length; } };
+        let noise = 1, sigma = 1;
+        for (let it = 0; it <= rounds; it++) {
+            const Sr = F(), Si = F();
+            Sr.set(sr); Si.set(si);
+            let un = 0;
+            for (let n = 0; n < N; n++) un += 1 - sr[n] * sr[n] - si[n] * si[n];
+            fft(Sr, Si);
+            const Ar = F(), Ai = F(), Pr = F(), Pi = F();
+            for (let k = 0; k < P; k++) {
+                Ar[k] = Sr[k] * Sr[k] + Si[k] * Si[k];
+                Pr[k] = Xr[k] * Sr[k] + Xi[k] * Si[k]; Pi[k] = Xi[k] * Sr[k] - Xr[k] * Si[k];
+            }
+            inverse(Ar, Ai); inverse(Pr, Pi);
+            // (autocorrélation + a priori) h = corrélation : gradient conjugué préconditionné
+            const Cr = new Float64Array(Q), Ci = new Float64Array(Q), diag = new Float64Array(L), p0 = 2.3 / TAU;
+            for (let l = 0; l < L; l++) {
+                Cr[l] = Ar[l]; Ci[l] = Ai[l];
+                if (l) { Cr[Q - l] = Ar[l]; Ci[Q - l] = -Ai[l]; }
+                const d = l - pre;
+                diag[l] = un + sigma / (p0 * (d < 0 ? Math.exp(d / (0.002 * fs)) : Math.exp(-2.3 * d / TAU)) + 1e-7);
+            }
+            fft(Cr, Ci);
+            const mul = (xr, xi) => {
+                const r = new Float64Array(Q), m = new Float64Array(Q);
+                r.set(xr); m.set(xi);
+                fft(r, m);
+                for (let k = 0; k < Q; k++) { const a = r[k] * Cr[k] - m[k] * Ci[k]; m[k] = r[k] * Ci[k] + m[k] * Cr[k]; r[k] = a; }
+                inverse(r, m);
+                for (let l = 0; l < L; l++) { r[l] += diag[l] * xr[l]; m[l] += diag[l] * xi[l]; }
+                return [r, m];
+            };
+            {
+                const [ar, ai] = mul(hr, hi), rr = new Float64Array(L), ri = new Float64Array(L), dr = new Float64Array(L), di = new Float64Array(L);
+                let e = 0, e0 = 0;
+                for (let l = 0; l < L; l++) {
+                    const k = (l - pre + P) % P, w = 1 / (Ar[0] + diag[l]);
+                    rr[l] = Pr[k] - ar[l]; ri[l] = Pi[k] - ai[l];
+                    dr[l] = rr[l] * w; di[l] = ri[l] * w;
+                    e += rr[l] * dr[l] + ri[l] * di[l];
+                    e0 += (Pr[k] * Pr[k] + Pi[k] * Pi[k]) * w;
+                }
+                for (let c = 0; c < 60 && e > 1e-9 * e0; c++) {
+                    const [tr, ti] = mul(dr, di);
+                    let q = 0, n = 0;
+                    for (let l = 0; l < L; l++) q += dr[l] * tr[l] + di[l] * ti[l];
+                    const a = e / q;
+                    for (let l = 0; l < L; l++) {
+                        hr[l] += a * dr[l]; hi[l] += a * di[l]; rr[l] -= a * tr[l]; ri[l] -= a * ti[l];
+                        n += (rr[l] * rr[l] + ri[l] * ri[l]) / (Ar[0] + diag[l]);
+                    }
+                    const b = n / e;
+                    e = n;
+                    for (let l = 0; l < L; l++) { const w = 1 / (Ar[0] + diag[l]); dr[l] = rr[l] * w + b * dr[l]; di[l] = ri[l] * w + b * di[l]; }
+                }
+            }
+            const Hr = F(), Hi = F();
+            let he = 0;
+            for (let l = 0; l < L; l++) { const k = (l - pre + P) % P; Hr[k] = hr[l]; Hi[k] = hi[l]; he += hr[l] * hr[l] + hi[l] * hi[l]; }
+            fft(Hr, Hi);
+            // Résidu : ce que la pièce n'explique pas
+            let rest = 0;
+            for (let k = 0; k < P; k++) {
+                const a = Xr[k] - Hr[k] * Sr[k] + Hi[k] * Si[k], b = Xi[k] - Hr[k] * Si[k] - Hi[k] * Sr[k];
+                rest += a * a + b * b;
+            }
+            noise = sigma = Math.min(1, Math.max(0.01, rest / P / N - he * un / N));
+            // Signal corrigé
+            for (let k = 0; k < P; k++) {
+                const g = Hr[k] * Hr[k] + Hi[k] * Hi[k] + sigma;
+                Yr[k] = (Xr[k] * Hr[k] + Xi[k] * Hi[k]) / g; Yi[k] = (Xi[k] * Hr[k] - Xr[k] * Hi[k]) / g;
+            }
+            inverse(Yr, Yi);
+            if (it === rounds) break;
+            if (it > 2) {
+                // Séparateurs : parité des lignes la plus vraisemblable, phase mesurée
+                const mark = (parity, write) => {
+                    let sum = 0;
+                    for (let k = 0, t = first; t + TL < N; k++, t += TL) for (const [a, b, sep] of [[0.1, 0.1045, true], [0.1045, 0.106, false]]) {
+                        const w = wt(sep ? ((k + parity) & 1 ? 2300 : 1500) : 1900), n0 = Math.max(0, Math.ceil(t + a * fs + 0.4)), n1 = t + b * fs - 0.4;
+                        let r = 0, m = 0;
+                        for (let n = n0; n < n1; n++) { const c = Math.cos(w * n), d = Math.sin(w * n); r += Yr[n] * c + Yi[n] * d; m += Yi[n] * c - Yr[n] * d; }
+                        const e = Math.hypot(r, m) + 1e-12;
+                        if (sep) sum += e;
+                        if (write) for (let n = n0; n < n1; n++) {
+                            const c = Math.cos(w * n), d = Math.sin(w * n);
+                            kr[n] = (r * c - m * d) / e; ki[n] = (r * d + m * c) / e; known[n] = 1;
+                        }
+                    }
+                    return sum;
+                };
+                mark(mark(1, false) > mark(0, false) ? 1 : 0, true);
+            }
+            // Qualité, mesurée sur les repères
+            let ar = 0, ai = 0, nk = 0, ne = 0, power = 0;
+            for (let n = 0; n < N; n++) {
+                power += Yr[n] * Yr[n] + Yi[n] * Yi[n];
+                if (known[n]) { ar += Yr[n] * kr[n] + Yi[n] * ki[n]; ai += Yi[n] * kr[n] - Yr[n] * ki[n]; nk++; }
+            }
+            ar /= nk; ai /= nk;
+            for (let n = 0; n < N; n++) if (known[n]) ne += (Yr[n] - ar * kr[n] + ai * ki[n]) ** 2 + (Yi[n] - ar * ki[n] - ai * kr[n]) ** 2;
+            const am = Math.hypot(ar, ai), spread = Math.max(power / N - am * am, ne / nk);
+            // Fréquence locale : voisins dans le temps et lignes voisines
+            const near = Math.round(J * (1 - it / rounds));
+            const tr = new Float64Array(N), ti = new Float64Array(N);
+            for (let n = 1; n < N; n++) { qr[n] = Yr[n] * Yr[n - 1] + Yi[n] * Yi[n - 1]; qi[n] = Yi[n] * Yr[n - 1] - Yr[n] * Yi[n - 1]; }
+            for (let n = 2; n < N - 2; n++) {
+                tr[n] = qr[n] + 0.6 * (qr[n - 1] + qr[n + 1]) + 0.2 * (qr[n - 2] + qr[n + 2]);
+                ti[n] = qi[n] + 0.6 * (qi[n - 1] + qi[n + 1]) + 0.2 * (qi[n - 2] + qi[n + 2]);
+            }
+            const ur = Float64Array.from(tr), ui = Float64Array.from(ti);
+            for (let j = 1; j <= near; j++) {
+                const g = Math.exp(-0.5 * j * j / (0.3 * near * near + 0.05)), d = Math.round(j * TL), odd = j & 1;
+                for (let n = 0; n < N; n++) {
+                    if (odd && chroma[n]) continue;         // R-Y et B-Y alternent
+                    if (n >= d) { ur[n] += g * tr[n - d]; ui[n] += g * ti[n - d]; }
+                    if (n + d < N) { ur[n] += g * tr[n + d]; ui[n] += g * ti[n + d]; }
+                }
+            }
+            const low = wt(1480), high = wt(2320);
+            for (let n = 1; n < N; n++) phi[n] = phi[n - 1] + Math.max(low, Math.min(high, Math.atan2(ui[n], ur[n])));
+            // Moyenne le long de cette fréquence, puis phase retenue selon sa certitude
+            for (let n = 0; n < N; n++) {
+                const c = Math.cos(phi[n]), d = Math.sin(phi[n]);
+                tr[n] = Yr[n] * c + Yi[n] * d; ti[n] = Yi[n] * c - Yr[n] * d;
+            }
+            const firm = anneal * Math.pow(1 / anneal, Math.min(1, it / (0.7 * rounds)));
+            for (let n = 0; n < N; n++) {
+                if (known[n]) { sr[n] = kr[n]; si[n] = ki[n]; continue; }
+                let r = 0, m = 0, w = 0;
+                for (let j = -3; j <= 3; j++) {
+                    const b = n + j;
+                    if (b < 0 || b >= N || known[b]) continue;
+                    const g = j === 0 ? 1 : j * j === 1 ? 0.7 : j * j === 4 ? 0.4 : 0.15;
+                    r += g * tr[b]; m += g * ti[b]; w += g;
+                }
+                const e = Math.hypot(r, m) / w + 1e-12, s = sure(4 * am * e / (spread + 1e-6) * firm) / (e * w);
+                const c = Math.cos(phi[n]), d = Math.sin(phi[n]);
+                sr[n] = (r * c - m * d) * s; si[n] = (r * d + m * c) * s;
+            }
+        }
+        return { hr, hi, pre, noise, residue: 10 * Math.log10(noise) };
+    }
+    
+    // Filtre correcteur d'une pièce trouvée, pour RoomReceiver
+    function blindFilter({ hr, hi, pre, noise }, fs) {
+        const P = 8192, r = new Float64Array(P), m = new Float64Array(P);
+        for (let l = 0; l < hr.length; l++) { const k = (l - pre + P) % P; r[k] = hr[l]; m[k] = hi[l]; }
+        fft(r, m);
+        for (let k = 0; k < P; k++) { const g = r[k] * r[k] + m[k] * m[k] + noise; r[k] /= g; m[k] /= g; }
+        fft(r, m);                              // conjugué de la transformée inverse du conjugué
+        const L = Math.round(0.467 * fs), D = L >> 1, wr = new Float64Array(L), wi = new Float64Array(L);
+        for (let l = 0; l < L; l++) { const k = (l - D + P) % P; wr[l] = r[k] / P; wi[l] = -m[k] / P; }
+        return { wr, wi, error: noise };
+    }
+    
+    // Recherche sur tout un enregistrement en bande de base. onProgress à chaque
+    // essai, onRoom(filtre, solution) à chaque amélioration ; renvoie { stop }
+    function searchRoom(re, im, fs, onProgress, onRoom, onEnd) {
+        const cores = Math.max(1, navigator.hardwareConcurrency || 4), t0 = performance.now(), workers = [];
+        const url = URL.createObjectURL(new Blob([[fft, blindLines, blindRoom].map(f => f.toString()).join('\n') +
+            '\nonmessage = e => postMessage({ id: e.data.id, result: e.data.lines ? blindLines(e.data) : blindRoom(e.data) });'], { type: 'application/javascript' }));
+        const n = Math.round(BLIND_SECONDS * fs), jobs = [], spots = [];
+        let waiting = 0, tries = 0, best = null, good = 0, since = 0, over = false, seed = 1;
+        const random = a => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return a[Math.floor(seed / 4294967296 * a.length)]; };
+        const part = at => ({ re: re.slice(at, at + n), im: im.slice(at, at + n), fs });
+        for (let at = 0; at + n <= re.length; at += Math.round(1.5 * fs)) jobs.push({ lines: true, at });
+        if (!jobs.length) { URL.revokeObjectURL(url); onEnd(null); return null; }
+        const finish = () => {
+            if (over) return;
+            over = true;
+            workers.forEach(w => w.terminate());
+            URL.revokeObjectURL(url);
+            onEnd(best);
+        };
+        // Portions les plus cohérentes d'abord, toutes leurs hypothèses à tour de rôle
+        const draw = () => {
+            const spot = spots[Math.floor(tries / 12) % Math.min(spots.length, 5)];
+            return { ...part(spot.at), at: spot.at, hyp: spot.hyps[tries % spot.hyps.length], length: random([0.133, 0.15]),
+                     tau: random([0.08, 0.11, 0.15]), J: random([4, 6, 10, 20]), anneal: random([0.01, 0.02, 0.03, 0.05, 0.08]), rounds: 120 };
+        };
+        const next = w => {
+            if (over) return;
+            const seconds = (performance.now() - t0) / 1000;
+            onProgress({ tries, cores, seconds, best: best && best.residue, analysing: !!(jobs.length || waiting) });
+            if (seconds > BLIND_MAX_SECONDS || (good >= 4 && since > 3 * cores)) { finish(); return; }
+            let job;
+            if (jobs.length) { job = jobs.shift(); waiting++; job = { ...job, ...part(job.at) }; }
+            else if (waiting) { w.idle = true; return; }
+            else { job = draw(); tries++; }
+            w.idle = false;
+            w.job = { at: job.at, lines: job.lines, ppm: job.hyp ? (job.hyp.T / (0.15 * fs) - 1) * 1e6 : 0 };
+            w.postMessage(job);
+        };
+        for (let i = 0; i < cores; i++) {
+            const w = new Worker(url);
+            w.onmessage = ({ data: { result } }) => {
+                if (over) return;
+                if (w.job.lines) {
+                    waiting--;
+                    const quality = Math.max(...result.map(h => h.quality));
+                    spots.push({ at: w.job.at, quality, hyps: result });
+                    if (!jobs.length && !waiting) {
+                        spots.sort((a, b) => b.quality - a.quality);
+                        workers.forEach(o => { if (o !== w && o.idle) next(o); });
+                    }
+                } else {
+                    since++;
+                    if (result.residue < BLIND_FOUND) good++;
+                    if (!best || result.residue < best.residue - 0.1) {
+                        best = { ...result, at: w.job.at, ppm: w.job.ppm };
+                        if (best.residue < BLIND_FOUND) { since = 0; onRoom(blindFilter(best, fs), best); }
+                    }
+                }
+                next(w);
+            };
+            w.onerror = e => { console.error(e.message); finish(); };
+            workers.push(w);
+        }
+        workers.forEach(next);
+        return { stop: finish };
+    }
+    
+    // Recherche en cours : affichage et bouton communs au fichier et au micro
+    let roomSearch = null;                    // { stop, end }
+    
+    function stopRoomSearch() { if (roomSearch) roomSearch.stop(); }
+    
+    // buttonId, textId : éléments de l'onglet ; apply(récepteur corrigé)
+    function startRoomSearch(re, im, fs, buttonId, textId, apply) {
+        if (roomSearch) { stopRoomSearch(); return; }
+        const button = document.getElementById(buttonId), text = document.getElementById(textId);
+        button.textContent = T.find_stop;
+        const progress = p => {
+            text.textContent = p.analysing ? T.find_lines(p.cores)
+                : T.find_run(p.cores, p.tries, p.seconds.toFixed(0), p.best === null ? '--' : p.best.toFixed(1), p.best < BLIND_FOUND);
+        };
+        const found = (filter, solution) => {
+            const rx = new RoomReceiver(filter, fs, re.length / fs + 1, -(filter.wr.length >> 1) / fs * 1000);
+            rx.room = roomReport(Float64Array.from(solution.hr, (h, i) => h * h + solution.hi[i] * solution.hi[i]), fs);
+            rx.ppm = solution.ppm;
+            rx.process(re, im);
+            apply(rx);
+        };
+        const end = best => {
+            roomSearch = null;
+            button.textContent = T.find_room;
+            text.textContent = best && best.residue < BLIND_FOUND ? T.find_ok(best.residue.toFixed(1)) : T.find_none;
+            if (textId === 'liveRoomState') liveRoomText = text.textContent;
+        };
+        roomSearch = searchRoom(re, im, fs, progress, found, end);
+    }
     
     // ==========================================================================
     // VIS
@@ -2283,6 +2825,7 @@
         }
         showStatus(!modeName ? T.no_mode : diagResult.clock ? '' : T.no_sync);
         drawResults();
+        showRoom('fileRoomSheet', fileRx);
         drawDrift();
         drawFreq();
     }
@@ -2294,10 +2837,25 @@
         rx.process(new Float32Array(Math.round(rate / 100)));   // vidage des filtres
         // Signal de mesure de la pièce : la suite est lue après correction d'écho
         let corrected = null;
-        const room = new RoomListener(rate, samples.length / rate + 1, out => { corrected = corrected || out; });
+        const room = new RoomListener(rate, samples.length / rate + 1, out => { if (out && (!corrected || out.originMs - corrected.originMs < 12000)) corrected = out; });
         for (let i = 0; i < samples.length; i += rate) room.process(samples.subarray(i, i + rate), true);
-        room.process(new Float32Array(rate * 3), true);
+        room.process(new Float32Array(rate * 4), true);
         return corrected || rx;
+    }
+    
+    // Écho retrouvé dans l'enregistrement lui-même ; l'image suit chaque progrès
+    function findFileRoom() {
+        const bb = new Baseband(sampleRate), re = [], im = [];
+        for (let i = 0; i < audioData.length; i += sampleRate) {
+            const b = bb.process(audioData.subarray(i, i + sampleRate));
+            for (let k = 0; k < b.re.length; k++) { re.push(b.re[k]); im.push(b.im[k]); }
+        }
+        const file = audioData;
+        startRoomSearch(Float64Array.from(re), Float64Array.from(im), bb.rate, 'findBtn', 'findText', rx => {
+            if (audioData !== file) return;
+            fileRx = rx;
+            runFile();
+        });
     }
     
     function showFileImage(dec) {
@@ -2384,6 +2942,32 @@
         }
         document.getElementById('results').innerHTML =
             `<tr><th>${T.col_item}</th><th>${T.col_meas}</th><th>${T.col_nom}</th></tr>` + rows.join('');
+    }
+    
+    // Fiche de la pièce : valeurs et échogramme (0 dB : trajet le plus fort)
+    function showRoom(id, rx) {
+        const box = document.getElementById(id), room = rx && rx.room;
+        box.hidden = !room;
+        if (!room) return;
+        const [text, c] = box.children;
+        text.textContent = T.h_room + ' — ' + T.room_sheet(room.rt60.toFixed(2), room.direct.toFixed(1), room.centreMs.toFixed(0), rx.ppm.toFixed(0));
+        c.width = Math.max(300, c.clientWidth || 1000);
+        const ctx = c.getContext('2d'), w = c.width, h = c.height, low = -40;
+        ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h);
+        ctx.font = '11px monospace';
+        const top = Math.max(...room.energy), total = room.energy.length / room.rate * 1000;
+        const X = ms => 30 + ms / total * (w - 34), Y = dB => 6 + dB / low * (h - 24);
+        ctx.strokeStyle = '#222'; ctx.fillStyle = '#8fa1ad';
+        for (let dB = 0; dB >= low; dB -= 10) {
+            ctx.beginPath(); ctx.moveTo(30, Y(dB)); ctx.lineTo(w, Y(dB)); ctx.stroke();
+            ctx.fillText(String(dB), 2, Y(dB) + 4);
+        }
+        for (let ms = 0; ms < total; ms += 50) ctx.fillText(ms + ' ms', X(ms), h - 3);
+        ctx.fillStyle = '#5cc8d6';
+        room.energy.forEach((e, i) => {
+            const y = Y(Math.max(low, 10 * Math.log10(e / top + 1e-9)));
+            ctx.fillRect(X(i / room.rate * 1000), y, Math.max(1, (w - 34) / room.energy.length - 0.5), Y(low) - y);
+        });
     }
     
     // Pas de graduation 1, 2 ou 5 × 10^n supérieur ou égal à raw
@@ -2589,11 +3173,11 @@
         show('rx_file', 'btn_file', !micro);
         show('rx_micro', 'btn_micro', micro);
         // Tracés dessinés à la largeur de l'onglet, connue une fois visible
-        if (rx && !micro && diagTrack) { drawDrift(); drawFreq(); }
+        if (rx && !micro && diagTrack) { drawDrift(); drawFreq(); showRoom('fileRoomSheet', fileRx); }
+        if (micro && liveRx) showRoom('liveRoomSheet', liveRx);
     }
     
     window.addEventListener('hashchange', showTab);
-    showTab();
     
     // ==========================================================================
     // ÉMISSION : IMAGE
@@ -2905,7 +3489,7 @@
         const write = { robot36: writeRobotLines, robot72: writeRobotFullLines, martin: writeMartinLines,
                         scottie: writeScottieLines, pd: writePDLines }[mode.lineSequence];
         if (options.includeCalibration) w.tone(FREQ.VIS_LEADER, 1000);
-        if (options.includeRoom) writeRoomSignal(w);
+        if (options.room) writeRoomMeasure(w, options.room);
         if (options.includeVIS) writeVIS(w, mode.visCode);
         write(w, colorData, mode);
         return w.samples();
@@ -2931,7 +3515,7 @@
                 const samples = encodeSignal(txPixels, modeName, {
                     includeVIS: document.getElementById('txVIS').checked,
                     includeCalibration: document.getElementById('txCalibration').checked,
-                    includeRoom: document.getElementById('txRoom').checked
+                    room: document.getElementById('txRoom').value
                 });
                 const blob = new Blob([wavBuffer([samples], samples.length, SAMPLE_RATE)], { type: 'audio/wav' });
                 downloadBlob(blob, `sstv_${modeName}_${Date.now()}.wav`);
@@ -3028,6 +3612,7 @@
     document.getElementById('micAgc').addEventListener('click', () => setCapture('agc'));
     document.getElementById('stopLiveBtn').addEventListener('click', stopLiveAudio);
     document.getElementById('liveSaveBtn').addEventListener('click', saveLiveImage);
+    document.getElementById('liveFindBtn').addEventListener('click', findLiveRoom);
     document.getElementById('liveClearBtn').addEventListener('click', clearLiveImage);
     document.getElementById('liveRecordBtn').addEventListener('click', toggleLiveRecord);
     document.getElementById('liveFamily').addEventListener('change', e => liveSetFamily(e.target.value));
@@ -3054,8 +3639,11 @@
     // Préparation de la chaîne de décodage pour une fréquence d'échantillonnage
     function liveInit(rate) {
         liveRate = rate;
+        stopRoomSearch();
+        document.getElementById('liveFindBtn').disabled = true;
         liveRaw = liveRx = new Receiver(rate, 11025, LIVE_BUFFER_SECONDS + 35);
         liveRoomText = '';
+        showRoom('liveRoomSheet', null);
         liveRoom = new RoomListener(rate, LIVE_BUFFER_SECONDS + 35, liveCorrected);
         liveBands = new BandMeter(rate);
         liveVisFrom = 0;
@@ -3113,11 +3701,28 @@
         if (p.pos >= p.samples.length && !liveRoom.busy) stopLiveAudio();
     }
     
+    // Après STOP : écho retrouvé dans ce qui a été reçu, image reposée à chaque progrès
+    function findLiveRoom() {
+        const { re, im } = liveRoom.all;
+        startRoomSearch(Float64Array.from(re), Float64Array.from(im), liveRoom.bb.rate, 'liveFindBtn', 'liveRoomState', rx => {
+            if (liveState === 'receiving') return;
+            liveRx = rx;
+            if (baseMode(liveModeName) !== 'robot36') liveModeName = 'robot36';
+            liveAnchor = 0;
+            liveAligned = false;
+            livePrevious = null;
+            liveSource = 'sync';
+            showRoom('liveRoomSheet', rx);
+            livePlace();
+        });
+    }
+    
     // Pièce apprise : la réception continue sur le signal corrigé, à partir de la
     // fin de la mesure ; null : son direct, rien à corriger
     function liveCorrected(rx) {
         if (liveState !== 'receiving') return;
         liveRoomText = rx ? T.room_ok((10 * Math.log10(rx.error)).toFixed(0)) : T.room_none;
+        showRoom('liveRoomSheet', rx);
         if (!rx) return;
         liveRx = rx;
         liveVisFrom = liveAnchor = liveDetectAt = liveOff = 0;
@@ -3342,7 +3947,10 @@
         if (liveAudioContext) { liveAudioContext.close(); liveAudioContext = null; }
         if (liveWakeLock) { liveWakeLock.release(); liveWakeLock = null; }
         setLiveState('idle');
-        if (received) livePlace();
+        if (received) {
+            livePlace();
+            document.getElementById('liveFindBtn').disabled = liveRoom.all.re.length < 6 * liveRoom.bb.rate;
+        }
         if (liveRecord) saveLiveRecord();
         document.getElementById('liveRecordBtn').disabled = true;
         
@@ -3582,7 +4190,7 @@
         const clear = heard >= 8 && heard >= 0.5 * lines && dec.snr > 2;
         const echo = liveState === 'receiving' && liveRx === liveRaw && !clear && lines >= 16 && liveRx.len - liveAnchor > 6 * liveRx.rate && liveBands.clean();
         document.getElementById('liveEcho').textContent = echo ? T.echo : '';
-        document.getElementById('liveRoomState').textContent = liveRoomText;
+        if (!roomSearch) document.getElementById('liveRoomState').textContent = liveRoomText;
         document.getElementById('liveSync').textContent = !dec ? '' : heard < 8 || heard < 0.2 * lines ? T.sync_search
             : T.sync_state(dec.snr > 0 ? (10 * Math.log10(dec.snr)).toFixed(0) : '--', heard, lines);
     }
@@ -3656,6 +4264,7 @@
             liveRx = liveRaw;
             liveRoom.output = null;
             liveRoomText = '';
+            showRoom('liveRoomSheet', null);
             liveVisFrom = liveRx.len;
         }
         liveRestart(liveRx ? liveRx.len : 0);
@@ -3720,6 +4329,7 @@
         }
     }
     
+    showTab();
     </script>
 </body>
 </html>
