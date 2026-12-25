@@ -6,7 +6,7 @@
                WAV (TX), décodage d'un fichier WAV avec diagnostic (RX) ou du
                micro en direct ; modes Robot, Martin, Scottie, PD
   Auteur     : Eric PERRET
-  Version    : 5.1
+  Version    : 5.2
   Date       : 2026-12-25
   Plateforme : HTML / CSS / JavaScript, Web Audio, fichier unique, aucune librairie
   Adresses   : #tx émission, #rx réception d'un fichier, #micro réception au micro
@@ -16,6 +16,11 @@
                      d'origine reprise à chaque changement de mode
     5.1 (2026-12-25) deux onglets, TX et RX ; source de réception (fichier ou
                      micro) choisie dans l'onglet RX
+    5.2 (2026-12-25) micro : autorisation demandée dès le clic sur START ; état
+                     toujours affiché (à autoriser, refusé, absent, occupé,
+                     débranché, bloqué, silencieux, actif) ; démarrage qui ne
+                     peut plus rester en attente sans message ; micro et sortie
+                     de fréquences différentes acceptés
   Historique de l'émetteur :
     4.0 (2026-01-17) version initiale multi-mode
     4.1 (2026-10-17) VIS conforme (bit de start, 7 bits, parité paire) ;
@@ -117,7 +122,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SSTV v5.1</title>
+    <title>SSTV v5.2</title>
     <style>
         body {
             font-family: 'Consolas', 'Monaco', monospace;
@@ -515,9 +520,9 @@
     const LANG = (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en';
     const TEXT = {
         fr: {
-            title: 'SSTV v5.1',
+            title: 'SSTV v5.2',
             h1: '📡 SSTV — émission et réception',
-            subtitle: 'Version 5.1 — Robot, Martin, Scottie, PD',
+            subtitle: 'Version 5.2 — Robot, Martin, Scottie, PD',
             tab_tx: '📤 TX', tab_rx: '📥 RX', src_file: '📁 Fichier WAV', src_micro: '🎤 Micro',
             tx_h_image: '1. Charger une image', tx_h_mode: '2. Mode SSTV', tx_h_encode: '3. Encoder et télécharger',
             tx_advanced: 'Options avancées',
@@ -545,6 +550,14 @@
             mic_denied: 'Accès au micro refusé par le navigateur',
             mic_busy: 'Micro déjà utilisé par une autre application',
             mic_other: 'Micro indisponible',
+            mic_frame: 'Micro interdit par la page qui contient celle-ci : ouvrir SSTV dans son propre onglet',
+            mic_asking: 'Autoriser le micro dans la fenêtre du navigateur…',
+            mic_starting: 'Démarrage du micro…',
+            mic_lost: 'Micro débranché ou autorisation retirée',
+            mic_suspended: 'Son bloqué par le navigateur : cliquer dans la page',
+            mic_nodata: 'Micro ouvert, mais aucun son ne parvient à la page',
+            mic_silent: name => `Micro silencieux ou coupé : ${name}`,
+            mic_on: (name, rate) => `Micro actif : ${name}, ${rate} Hz`,
             sync_search: 'Synchro : recherche',
             sync_state: (snr, m, p) => `Synchro : S/B ${snr} dB, ${m} lignes mesurées, ${p} prédites`,
             no_mode: 'Mode non reconnu (ni VIS, ni synchros) : choisir le mode.',
@@ -564,9 +577,9 @@
             meas_a: 'A :', meas_b: 'B :', meas_d: 'Δt ='
         },
         en: {
-            title: 'SSTV v5.1',
+            title: 'SSTV v5.2',
             h1: '📡 SSTV — transmit and receive',
-            subtitle: 'Version 5.1 — Robot, Martin, Scottie, PD',
+            subtitle: 'Version 5.2 — Robot, Martin, Scottie, PD',
             tab_tx: '📤 TX', tab_rx: '📥 RX', src_file: '📁 WAV file', src_micro: '🎤 Microphone',
             tx_h_image: '1. Load an image', tx_h_mode: '2. SSTV mode', tx_h_encode: '3. Encode and download',
             tx_advanced: 'Advanced options',
@@ -594,6 +607,14 @@
             mic_denied: 'Microphone access denied by the browser',
             mic_busy: 'Microphone already in use by another application',
             mic_other: 'Microphone unavailable',
+            mic_frame: 'Microphone blocked by the page containing this one: open SSTV in its own tab',
+            mic_asking: 'Allow the microphone in the browser prompt…',
+            mic_starting: 'Starting the microphone…',
+            mic_lost: 'Microphone unplugged or permission withdrawn',
+            mic_suspended: 'Sound blocked by the browser: click in the page',
+            mic_nodata: 'Microphone open, but no sound reaches the page',
+            mic_silent: name => `Microphone silent or muted: ${name}`,
+            mic_on: (name, rate) => `Microphone active: ${name}, ${rate} Hz`,
             sync_search: 'Sync: searching',
             sync_state: (snr, m, p) => `Sync: S/N ${snr} dB, ${m} lines measured, ${p} predicted`,
             no_mode: 'Mode not recognised (no VIS, no sync): choose the mode.',
@@ -2483,7 +2504,6 @@
     
     let liveAudioContext = null;
     let liveMediaStream = null;
-    let liveAnalyserNode = null;
     let liveTapNode = null;
     let liveWakeLock = null;
     
@@ -2499,7 +2519,8 @@
     let liveDetectAt = 0;         // prochaine recherche du mode sur les synchros
     let liveDec = null;           // image en cours de décodage
     let liveLastDone = null;      // dernière image terminée
-    let micProblem = null;        // raison d'indisponibilité du micro, ou null
+    let micHeardAt = 0;           // dernier bloc reçu du micro
+    let micSoundAt = 0;           // dernier bloc non nul
     let micSource = null;
     const liveJournal = [];       // mémoire interne, jamais affichée
     let liveVisFrom = 0;
@@ -2556,15 +2577,44 @@
         liveRestart(0);
     }
     
+    // Attente limitée : null si rien n'est venu après 'ms'
+    function within(promise, ms) {
+        return Promise.race([promise, new Promise(done => setTimeout(() => done(null), ms))]);
+    }
+    
     // Ouverture du micro : tous les traitements du navigateur coupés
     // (annulation d'écho, réduction de bruit, gain automatique)
     async function openMic() {
         liveMediaStream = await navigator.mediaDevices.getUserMedia({
             audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
         });
-        micSource = liveAudioContext.createMediaStreamSource(liveMediaStream);
-        micSource.connect(liveAnalyserNode);
-        micSource.connect(liveTapNode);
+        const track = liveMediaStream.getAudioTracks()[0];
+        track.onended = () => {                // micro débranché ou autorisation retirée
+            if (liveState !== 'receiving') return;
+            stopLiveAudio();
+            showMicState(T.mic_lost, true);
+        };
+        return track;
+    }
+    
+    // Contexte audio relié au micro, à la fréquence du périphérique ; Firefox
+    // refuse un micro d'une autre fréquence que la sortie : essai des usuelles
+    function connectMic(track) {
+        const Context = window.AudioContext || window.webkitAudioContext;
+        const known = track.getSettings ? track.getSettings().sampleRate : 0;
+        let error = null;
+        for (const rate of [0, known, 48000, 44100, 16000]) {
+            if (rate === undefined || (rate === 0 && error)) continue;
+            const context = rate ? new Context({ sampleRate: rate }) : new Context();
+            try {
+                micSource = context.createMediaStreamSource(liveMediaStream);
+                return context;
+            } catch (err) {
+                error = err;
+                context.close();
+            }
+        }
+        throw error;
     }
     
     function closeMic() {
@@ -2572,44 +2622,49 @@
         if (liveMediaStream) { liveMediaStream.getTracks().forEach(t => t.stop()); liveMediaStream = null; }
     }
     
-    async function startLiveAudio() {
-        try {
-            liveAudioContext = new (window.AudioContext || window.webkitAudioContext)();
-            await liveAudioContext.resume();
-            const rate = liveAudioContext.sampleRate;   // fréquence du périphérique
-            
-            liveAnalyserNode = liveAudioContext.createAnalyser();
-            liveAnalyserNode.fftSize = 2048;
-            
-            // AudioWorklet si possible ; sinon (page ouverte en fichier local,
-            // navigateur ancien) ScriptProcessor
-            liveTapNode = null;
-            if (liveAudioContext.audioWorklet) {
-                try {
-                    const url = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'application/javascript' }));
-                    await liveAudioContext.audioWorklet.addModule(url);
-                    URL.revokeObjectURL(url);
-                    liveTapNode = new AudioWorkletNode(liveAudioContext, 'sstv-tap');
-                    liveTapNode.port.onmessage = e => liveFeed(e.data);
-                } catch (e) {
-                    liveTapNode = null;
+    // AudioWorklet si possible ; sinon (page ouverte en fichier local,
+    // navigateur ancien) ScriptProcessor
+    async function createTap(context) {
+        if (context.audioWorklet) {
+            const url = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'application/javascript' }));
+            try {
+                const loaded = await within(context.audioWorklet.addModule(url).then(() => true), 3000);
+                if (loaded) {
+                    const node = new AudioWorkletNode(context, 'sstv-tap');
+                    node.port.onmessage = e => liveFeed(e.data);
+                    return node;
                 }
+            } catch (err) {
+                liveLog('AudioWorklet indisponible : ' + err.message);
+            } finally {
+                URL.revokeObjectURL(url);
             }
-            if (!liveTapNode) {
-                liveTapNode = liveAudioContext.createScriptProcessor(4096, 1, 1);
-                liveTapNode.onaudioprocess = e => liveFeed(new Float32Array(e.inputBuffer.getChannelData(0)));
-            }
+        }
+        const node = context.createScriptProcessor(4096, 1, 1);
+        node.onaudioprocess = e => liveFeed(new Float32Array(e.inputBuffer.getChannelData(0)));
+        return node;
+    }
+    
+    // Micro d'abord (autorisation demandée au clic), puis chaîne audio
+    async function startLiveAudio() {
+        const start = document.getElementById('startLiveBtn');
+        start.disabled = true;
+        try {
+            showMicState(T.mic_asking, true);
+            const track = await openMic();
+            showMicState(T.mic_starting);
+            liveAudioContext = connectMic(track);
+            liveTapNode = await createTap(liveAudioContext);
+            micSource.connect(liveTapNode);
             liveTapNode.connect(liveAudioContext.destination);   // sortie muette
-            
-            liveInit(rate);
-            await openMic();
+            liveInit(liveAudioContext.sampleRate);
+            micHeardAt = micSoundAt = performance.now();
+            await within(liveAudioContext.resume(), 2000);
             requestWakeLock();
-            
-            document.getElementById('startLiveBtn').disabled = true;
             document.getElementById('stopLiveBtn').disabled = false;
             document.getElementById('liveRecordBtn').disabled = false;
+            document.getElementById('startLiveBtn').classList.remove('mic-off');
             liveVisualInterval = setInterval(updateLiveVisuals, 100);
-            
         } catch (err) {
             console.error(err);
             stopLiveAudio();
@@ -2618,8 +2673,8 @@
     }
     
     // ==========================================================================
-    // ÉTAT DU MICRO : vérifié sans demander l'autorisation ; bouton START grisé
-    // (mais cliquable) et raison affichée au clic si le micro est indisponible
+    // ÉTAT DU MICRO, toujours affiché : déclaré et autorisé (vérifié sans
+    // demander l'autorisation), puis, en réception, actif et recevant du son
     // ==========================================================================
     
     async function checkMic() {
@@ -2634,34 +2689,60 @@
             if (!reason && navigator.permissions && navigator.permissions.query) {
                 try {
                     const perm = await navigator.permissions.query({ name: 'microphone' });
-                    if (perm.state === 'denied') reason = T.mic_denied;
+                    if (perm.state === 'denied') reason = micDenied();
                     perm.onchange = () => checkMic();
                 } catch (e) { /* requête non prise en charge */ }
             }
         }
-        setMicProblem(reason, false);
+        if (liveState !== 'receiving' && !document.getElementById('startLiveBtn').disabled) setMicProblem(reason, true);
         return reason;
     }
     
-    function setMicProblem(reason, show) {
-        micProblem = reason;
-        document.getElementById('startLiveBtn').classList.toggle('mic-off', !!reason);
+    // Refus : page intégrée dans une autre sans droit au micro, ou choix du navigateur
+    function micDenied() {
+        return window.self !== window.top ? T.mic_frame : T.mic_denied;
+    }
+    
+    function showMicState(text, warn) {
         const line = document.getElementById('micState');
-        if (!reason) line.style.display = 'none';
-        else if (show) { line.textContent = reason; line.style.display = 'block'; }
+        line.textContent = text || '';
+        line.classList.toggle('warn', !!warn);
+        line.style.display = text ? 'block' : 'none';
+    }
+    
+    // En réception : le son arrive-t-il, et n'est-il pas nul ?
+    function watchMic() {
+        const now = performance.now(), track = liveMediaStream && liveMediaStream.getAudioTracks()[0];
+        if (!track) return;
+        if (liveAudioContext.state !== 'running') {
+            liveAudioContext.resume();
+            showMicState(T.mic_suspended, true);
+        } else if (now - micHeardAt > 2000) showMicState(T.mic_nodata, true);
+        else if (track.muted || now - micSoundAt > 3000) showMicState(T.mic_silent(track.label), true);
+        else showMicState(T.mic_on(track.label, liveRate));
+    }
+    
+    function setMicProblem(reason, show) {
+        document.getElementById('startLiveBtn').classList.toggle('mic-off', !!reason);
+        if (!reason) showMicState('');
+        else if (show) showMicState(reason, true);
     }
     
     function micMessage(err) {
         const name = err && err.name;
         if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') return T.mic_none;
-        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') return T.mic_denied;
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') return micDenied();
         if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') return T.mic_busy;
-        return T.mic_other + (err && err.message ? ' (' + err.message + ')' : '');
+        return T.mic_other + (err ? ` (${name || ''} ${err.message || ''})` : '');
     }
     
-    // START : nouvelle vérification, puis démarrage ou raison affichée
-    async function onStartClick() {
-        if (await checkMic()) { setMicProblem(micProblem, true); return; }
+    // START : l'essai réel tranche ; seul un micro inaccessible par principe
+    // (page non sécurisée) arrête avant
+    function onStartClick() {
+        if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            setMicProblem(T.mic_insecure, true);
+            return;
+        }
         startLiveAudio();
     }
     
@@ -2676,6 +2757,7 @@
         if (liveRecord) saveLiveRecord();
         document.getElementById('liveRecordBtn').disabled = true;
         
+        showMicState('');
         document.getElementById('startLiveBtn').disabled = false;
         document.getElementById('stopLiveBtn').disabled = true;
         document.getElementById('levelMeter').style.width = '0%';
@@ -2695,6 +2777,8 @@
         }
         liveLevel = Math.sqrt(e / samples.length);
         livePeak = pk;
+        micHeardAt = performance.now();
+        if (pk > 0) micSoundAt = micHeardAt;
         if (liveRecord) {
             liveRecord.chunks.push(samples.slice());
             liveRecord.length += samples.length;
@@ -2929,6 +3013,7 @@
     }
     
     function updateLiveVisuals() {
+        watchMic();
         // Jauge en dBFS sur -90 … 0 : efficace (barre) et crête (trait)
         const dB = x => x > 0 ? 20 * Math.log10(x) : -120;
         const pos = x => Math.max(0, Math.min(100, (dB(x) + 90) / 90 * 100));
