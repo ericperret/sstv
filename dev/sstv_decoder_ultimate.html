@@ -3,11 +3,11 @@
 ================================================================================
   Nom        : sstv_decoder_ultimate.html
   Objet      : décodeur SSTV depuis un fichier WAV ou l'audio en direct (micro) :
-               détection VIS, PLL, AFC, correction Doppler et d'inclinaison,
+               mode reconnu au VIS ou aux synchros, AFC, horloge de ligne,
                modes Robot, Martin, Scottie, PD ; export PNG
   Auteur     : Eric PERRET
-  Version    : 1.12
-  Date       : 2026-10-17
+  Version    : 1.13
+  Date       : 2026-12-25
   Plateforme : HTML / CSS / JavaScript, Web Audio, fichier unique, aucune librairie
   Historique :
     1.0 (2026-01-17) version initiale
@@ -79,13 +79,23 @@
     · (2026-10-18) charte graphique AZS : palette ardoise / ambre / cyan,
                      bandeau AZS avec lien de retour vers www.azs.fr, polices
                      système ; aucun changement fonctionnel
+    1.13 (2026-12-25) signal faible : mode reconnu sans VIS par repliement des
+                     synchros (fichier et micro), mode « Automatique » au
+                     micro, famille ou sous-mode imposés au besoin ; filtre
+                     adapté sur la synchro et horloge de ligne prédictive
+                     (synchro noyée ou manquante : position prédite ; coupure
+                     du son : nouveau calage) ; lecture en bande étroite quand
+                     le signal est faible, en bande large quand il est propre ;
+                     AFC au micro ; rapport signal/bruit des synchros affiché ;
+                     lignes mesurées, prédites et décalées au diagnostic ; un
+                     seul récepteur pour le fichier et le micro
 ================================================================================
 -->
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SSTV v1.12</title>
+    <title>SSTV v1.13</title>
     <style>
         body {
             font-family: 'Consolas', 'Monaco', monospace;
@@ -384,6 +394,7 @@
             <div id="micState" class="warn" style="display:none;text-align:center;margin:0 0 12px;"></div>
             <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
                 <select id="liveFamily" class="family-select">
+                    <option value="auto" data-t="mode_auto"></option>
                     <option value="robot">Robot</option>
                     <option value="martin">Martin</option>
                     <option value="scottie">Scottie</option>
@@ -397,6 +408,7 @@
             </div>
             <div class="level-scale"><span>-90</span><span>-60</span><span>-40</span><span>-20</span><span>0 dBFS</span></div>
             <div id="levelText" style="font-size:13px;text-align:center;margin:4px 0 0;">-- dBFS</div>
+            <div id="liveSync" style="font-size:13px;text-align:center;margin:4px 0 0;min-height:1.4em;"></div>
         </div>
         
         <div class="control-group">
@@ -425,14 +437,15 @@
     const LANG = (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en';
     const TEXT = {
         fr: {
-            title: 'Décodeur SSTV v1.12',
+            title: 'Décodeur SSTV v1.13',
             h1: '📡 Décodeur SSTV Ultimate',
-            subtitle: 'Version 1.12 — Fichier WAV et micro en direct',
+            subtitle: 'Version 1.13 — Fichier WAV et micro en direct',
             tab_file: '📁 Fichier WAV', tab_live: '🎤 Micro',
             h_file: '1. Fichier WAV', h_image: '2. Image décodée', h_results: '3. Mesures',
-            h_drift: '4. Écart des synchros au rythme nominal (ms), droite mesurée',
+            h_drift: '4. Écart des synchros au rythme nominal (ms) — cyan : horloge, vert : mesurée, orange : prédite, rouge : décalée',
             h_freq: '5. Fréquence instantanée (cliquer pour mesurer)',
-            mode_label: 'Mode : ', mode_auto: 'Automatique (VIS)', bw: ' N&B',
+            mode_label: 'Mode : ', mode_auto: 'Automatique', bw: ' N&B',
+            source: { vis: 'VIS', sync: 'reconnu aux synchros', forced: 'imposé' },
             zoom: 'Zoom', position: 'Position',
             save_png: '💾 Sauvegarder PNG', clear: '🗑️ Effacer',
             rec_start: '⏺ Enregistrer la capture', rec_stop: '⏹ Arrêter et sauvegarder',
@@ -444,30 +457,34 @@
             mic_denied: 'Accès au micro refusé par le navigateur',
             mic_busy: 'Micro déjà utilisé par une autre application',
             mic_other: 'Micro indisponible',
-            no_vis: 'VIS non trouvé : choisir le mode.',
+            sync_search: 'Synchro : recherche',
+            sync_state: (snr, m, p) => `Synchro : S/B ${snr} dB, ${m} lignes mesurées, ${p} prédites`,
+            no_mode: 'Mode non reconnu (ni VIS, ni synchros) : choisir le mode.',
             no_sync: 'Pas assez de synchros trouvées pour mesurer l\'horloge.',
             col_item: 'Mesure', col_meas: 'Mesuré', col_nom: 'Nominal',
             vis_code: 'Code VIS', vis_none: 'non trouvé',
             vis_start: 'Bit de start du VIS', image_start: 'Début d\'image',
             leader: 'Fréquence de l\'amorce', mode: 'Mode',
-            syncs: 'Synchros trouvées / attendues', syncs_used: 'Synchros retenues pour la droite',
+            syncs: 'Synchros mesurées / attendues', predicted: 'Lignes à synchro prédite',
+            snr: 'Rapport signal / bruit des synchros',
             period: 'Période de ligne', clock: 'Écart d\'horloge',
             drift: 'Dérive cumulée sur l\'image au rythme nominal',
-            pixels: 'pixels', resid: 'Écart des synchros à la droite (max / efficace)',
+            pixels: 'pixels', resid: 'Écart des synchros à l\'horloge (max / efficace)',
             sync_len: 'Durée de synchro (médiane)', sync_freq: 'Fréquence de synchro (médiane)',
             afc: 'Décalage de fréquence corrigé (AFC)',
             image_len: 'Durée de l\'image',
             meas_a: 'A :', meas_b: 'B :', meas_d: 'Δt ='
         },
         en: {
-            title: 'SSTV Decoder v1.12',
+            title: 'SSTV Decoder v1.13',
             h1: '📡 SSTV Decoder Ultimate',
-            subtitle: 'Version 1.12 — WAV file and live microphone',
+            subtitle: 'Version 1.13 — WAV file and live microphone',
             tab_file: '📁 WAV file', tab_live: '🎤 Microphone',
             h_file: '1. WAV file', h_image: '2. Decoded image', h_results: '3. Measurements',
-            h_drift: '4. Sync deviation from nominal timing (ms), measured line',
+            h_drift: '4. Sync deviation from nominal timing (ms) — cyan: clock, green: measured, orange: predicted, red: off position',
             h_freq: '5. Instantaneous frequency (click to measure)',
-            mode_label: 'Mode: ', mode_auto: 'Automatic (VIS)', bw: ' B&W',
+            mode_label: 'Mode: ', mode_auto: 'Automatic', bw: ' B&W',
+            source: { vis: 'VIS', sync: 'recognised from sync', forced: 'forced' },
             zoom: 'Zoom', position: 'Position',
             save_png: '💾 Save PNG', clear: '🗑️ Clear',
             rec_start: '⏺ Record capture', rec_stop: '⏹ Stop and save',
@@ -479,16 +496,19 @@
             mic_denied: 'Microphone access denied by the browser',
             mic_busy: 'Microphone already in use by another application',
             mic_other: 'Microphone unavailable',
-            no_vis: 'VIS not found: choose the mode.',
+            sync_search: 'Sync: searching',
+            sync_state: (snr, m, p) => `Sync: S/N ${snr} dB, ${m} lines measured, ${p} predicted`,
+            no_mode: 'Mode not recognised (no VIS, no sync): choose the mode.',
             no_sync: 'Not enough sync pulses found to measure the clock.',
             col_item: 'Item', col_meas: 'Measured', col_nom: 'Nominal',
             vis_code: 'VIS code', vis_none: 'not found',
             vis_start: 'VIS start bit', image_start: 'Image start',
             leader: 'Leader frequency', mode: 'Mode',
-            syncs: 'Sync pulses found / expected', syncs_used: 'Sync pulses used for the line fit',
+            syncs: 'Sync pulses measured / expected', predicted: 'Lines with predicted sync',
+            snr: 'Sync signal-to-noise ratio',
             period: 'Line period', clock: 'Clock error',
             drift: 'Cumulative drift over the image at nominal timing',
-            pixels: 'pixels', resid: 'Sync deviation from the fitted line (max / RMS)',
+            pixels: 'pixels', resid: 'Sync deviation from the clock (max / RMS)',
             sync_len: 'Sync duration (median)', sync_freq: 'Sync frequency (median)',
             afc: 'Frequency offset corrected (AFC)',
             image_len: 'Image duration',
@@ -565,6 +585,9 @@
         }
     })();
     
+    // Modes à reconnaître (les variantes N&B ont le même signal)
+    const BASE_MODES = Object.keys(SSTV_MODES).filter(k => !SSTV_MODES[k].bw);
+    
     // VIS code mapping
     const VIS_TO_MODE = {};
     for (const [key, mode] of Object.entries(SSTV_MODES)) {
@@ -589,8 +612,6 @@
     
     let audioData = null;
     let sampleRate = 44100;
-    let demodulatedFreq = null;  // Pre-computed frequency array
-    let dopplerOffset = 0;
     let debugLog = [];
     
     // ==========================================================================
@@ -631,7 +652,6 @@
         reader.onload = function(e) {
             try {
                 parseWAV(e.target.result);
-                demodulateFullAudio();
                 const info = document.getElementById('fileInfo');
                 info.style.display = 'block';
                 info.textContent = T.file_info(sampleRate, wavFormat.channels, wavFormat.bits, (audioData.length / sampleRate).toFixed(2));
@@ -680,8 +700,7 @@
                 const bytes = Math.min(chunkSize, arrayBuffer.byteLength - body);
                 const frames = Math.floor(bytes / fmt.blockAlign);
                 audioData = new Float32Array(frames);
-                demodulatedFreq = null;
-                fileTrack = null;
+                fileRx = null;
                 
                 // Voie 1 uniquement
                 for (let i = 0; i < frames; i++) {
@@ -706,167 +725,97 @@
         throw new Error('No data chunk found in WAV');
     }
     
-    // ==========================================================================
-    // FM DEMODULATION - Zero Crossing with Interpolation
-    // ==========================================================================
-    
-    function demodulateZeroCrossing(samples, sampleRate, outputLength = null) {
-        const n = samples.length;
-        const freqs = new Float32Array(outputLength || n);
-        
-        let crossings = [];
-        let lastSign = samples[0] >= 0 ? 1 : -1;
-        
-        // Find all zero crossings with sub-sample interpolation
-        for (let i = 1; i < n; i++) {
-            const sign = samples[i] >= 0 ? 1 : -1;
-            if (sign !== lastSign) {
-                // Linear interpolation for exact crossing point
-                const frac = Math.abs(samples[i-1]) / (Math.abs(samples[i-1]) + Math.abs(samples[i]));
-                crossings.push(i - 1 + frac);
-                lastSign = sign;
-            }
-        }
-        
-        // Convert crossings to instantaneous frequency
-        if (crossings.length < 2) {
-            freqs.fill(1500);
-            return freqs;
-        }
-        
-        let freqIdx = 0;
-        for (let i = 1; i < crossings.length; i++) {
-            const halfPeriod = crossings[i] - crossings[i-1];
-            const freq = sampleRate / (halfPeriod * 2);
-            
-            // Only accept valid SSTV frequencies
-            if (freq >= 700 && freq <= 2800) {   // large : décalages de fréquence jusqu'à ±250 Hz
-                const startSample = Math.floor(crossings[i-1]);
-                const endSample = Math.min(Math.floor(crossings[i]), freqs.length - 1);
-                
-                for (let j = startSample; j <= endSample; j++) {
-                    if (j < freqs.length) freqs[j] = freq;
-                }
-            }
-        }
-        
-        // Fill gaps (areas with no valid crossings)
-        let lastValid = 1500;
-        for (let i = 0; i < freqs.length; i++) {
-            if (freqs[i] === 0) {
-                freqs[i] = lastValid;
-            } else {
-                lastValid = freqs[i];
-            }
-        }
-        
-        return freqs;
-    }
+    const median = v => { if (!v.length) return NaN; const s = Float32Array.from(v).sort(); return s[s.length >> 1]; };
     
     // ==========================================================================
-    // HYBRID DEMODULATOR - Best of both methods
+    // DÉMODULATEUR FM EN FLUX : mélange à 'center', passe-bas FIR (fenêtre de
+    // Hamming, coupure 'cut'), fréquence = dérivée de la phase. Le retard du
+    // filtre, (n-1)/2 échantillons, est rattrapé par Receiver.
     // ==========================================================================
     
-    function demodulateHybrid(samples, sampleRate) {
-        const n = samples.length;
-        
-        // Use zero-crossing as primary (most reliable for clean signals)
-        const freqZC = demodulateZeroCrossing(samples, sampleRate);
-        
-        // Apply median filter to remove spikes (3-tap)
-        const freqs = new Float32Array(n);
-        for (let i = 1; i < n - 1; i++) {
-            const a = freqZC[i-1], b = freqZC[i], c = freqZC[i+1];
-            // Median of 3
-            if ((a <= b && b <= c) || (c <= b && b <= a)) {
-                freqs[i] = b;
-            } else if ((b <= a && a <= c) || (c <= a && a <= b)) {
-                freqs[i] = a;
-            } else {
-                freqs[i] = c;
-            }
-        }
-        freqs[0] = freqs[1];
-        freqs[n-1] = freqs[n-2];
-        
-        // Light smoothing (exponential moving average)
-        const alpha = 0.3;
-        let smoothed = freqs[0];
+    function StreamDemod(rate, center, cut, taps) {
+        const n = Math.round(taps * rate / 44100) | 1, m = (n - 1) / 2, fc = cut / rate;
+        this.rate = rate;
+        this.center = center;
+        this.delay = m;
+        this.h = new Float64Array(n);
+        let sum = 0;
         for (let i = 0; i < n; i++) {
-            smoothed = alpha * freqs[i] + (1 - alpha) * smoothed;
-            freqs[i] = smoothed;
+            const t = i - m;
+            const sinc = t === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * t) / (Math.PI * t);
+            this.h[i] = sinc * (0.54 - 0.46 * Math.cos(2 * Math.PI * i / (n - 1)));
+            sum += this.h[i];
         }
-        
-        return freqs;
+        for (let i = 0; i < n; i++) this.h[i] /= sum;
+        this.n = n;
+        this.bi = new Float64Array(2 * n);   // tampons doublés : lecture contiguë
+        this.bq = new Float64Array(2 * n);
+        this.pos = 0;
+        this.w = 2 * Math.PI * center / rate;
+        this.cw = Math.cos(this.w); this.sw = Math.sin(this.w);
+        this.oc = 1; this.os = 0;            // oscillateur local (phaseur)
+        this.count = 0;
+        this.pi = 1; this.pq = 0;
     }
     
-    // ==========================================================================
-    // FULL AUDIO DEMODULATION (run once, cache result)
-    // ==========================================================================
-    
-    function demodulateFullAudio() {
-        log('Demodulating full audio stream...');
-        const startTime = performance.now();
-        
-        // Process in chunks for progress updates
-        const chunkSize = sampleRate; // 1 second chunks
-        const numChunks = Math.ceil(audioData.length / chunkSize);
-        
-        demodulatedFreq = new Float32Array(audioData.length);
-        
-        for (let chunk = 0; chunk < numChunks; chunk++) {
-            const start = chunk * chunkSize;
-            const end = Math.min(start + chunkSize, audioData.length);
-            const samples = audioData.slice(start, end);
-            
-            const freqs = demodulateHybrid(samples, sampleRate);
-            demodulatedFreq.set(freqs, start);
-            
+    // Fréquence de chaque échantillon ; signal filtré en bande de base dans re, im
+    StreamDemod.prototype.process = function (input) {
+        const len = input.length, n = this.n, h = this.h, bi = this.bi, bq = this.bq;
+        const f = new Float32Array(len), re = new Float32Array(len), im = new Float32Array(len);
+        const k = this.rate / (2 * Math.PI);
+        for (let j = 0; j < len; j++) {
+            // Mélange x · e^(-jwt)
+            const x = input[j], p = this.pos;
+            bi[p] = bi[p + n] = x * this.oc;
+            bq[p] = bq[p + n] = -x * this.os;
+            this.pos = (p + 1) % n;
+            const c = this.oc * this.cw - this.os * this.sw;
+            this.os = this.os * this.cw + this.oc * this.sw;
+            this.oc = c;
+            if (++this.count === 4096) {        // renormalisation du phaseur
+                const g = 1 / Math.hypot(this.oc, this.os);
+                this.oc *= g; this.os *= g; this.count = 0;
+            }
+            // Filtre
+            let zi = 0, zq = 0;
+            const base = this.pos;
+            for (let t = 0; t < n; t++) { zi += h[t] * bi[base + t]; zq += h[t] * bq[base + t]; }
+            // Fréquence instantanée
+            const v = this.center + Math.atan2(zq * this.pi - zi * this.pq, zi * this.pi + zq * this.pq) * k;
+            this.pi = zi; this.pq = zq;
+            f[j] = v < 800 ? 800 : v > 3000 ? 3000 : v;
+            re[j] = zi; im[j] = zq;
         }
-        
-        const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
-        log(`Demodulation complete in ${elapsed}s`);
-        
-        return demodulatedFreq;
-    }
+        return { f, re, im };
+    };
     
     // ==========================================================================
-    // VIS CODE DETECTION
+    // PISTE DE FRÉQUENCE : somme cumulée de la fréquence instantanée, moyenne
+    // d'un intervalle en O(1). Indices absolus : base = premier échantillon gardé
     // ==========================================================================
     
-    // ==========================================================================
-    // PISTE DE FRÉQUENCE : fréquence instantanée + somme cumulée, moyenne d'un
-    // intervalle en O(1) ; alimentée d'un bloc (fichier) ou au fil de l'eau (micro)
-    // ==========================================================================
-    
-    // Indices absolus : base = indice du premier échantillon conservé
     function FreqTrack(rate, capacity) {
         this.rate = rate;
         this.base = 0;
         this.n = 0;
-        this.f = new Float32Array(Math.max(1024, capacity || rate * 10));
-        this.sum = new Float64Array(this.f.length + 1);
+        this.sum = new Float64Array(Math.max(1024, capacity) + 1);
     }
     
     Object.defineProperty(FreqTrack.prototype, 'len', {
         get() { return this.base + this.n; }      // fin (exclue), en indice absolu
     });
     
-    FreqTrack.prototype.push = function (values) {
-        const need = this.n + values.length;
-        if (need > this.f.length) {
-            let size = this.f.length * 2;
-            while (size < need) size *= 2;
-            const nf = new Float32Array(size); nf.set(this.f.subarray(0, this.n));
-            const ns = new Float64Array(size + 1); ns.set(this.sum.subarray(0, this.n + 1));
-            this.f = nf; this.sum = ns;
+    FreqTrack.prototype.push = function (v) {
+        if (this.n + 1 >= this.sum.length) {
+            const ns = new Float64Array(this.sum.length * 2);
+            ns.set(this.sum); this.sum = ns;
         }
-        for (let i = 0; i < values.length; i++) {
-            this.f[this.n] = values[i];
-            this.sum[this.n + 1] = this.sum[this.n] + values[i];
-            this.n++;
-        }
+        this.sum[this.n + 1] = this.sum[this.n] + v;
+        this.n++;
     };
+    
+    // Fréquence de l'échantillon k (relatif à base)
+    FreqTrack.prototype.at = function (k) { return this.sum[k + 1] - this.sum[k]; };
     
     // Somme cumulée à une position fractionnaire (absolue)
     FreqTrack.prototype.cum = function (x) {
@@ -874,7 +823,7 @@
         if (i <= 0) return this.sum[0];
         if (i >= this.n) return this.sum[this.n];
         const k = Math.floor(i);
-        return this.sum[k] + (i - k) * this.f[k];
+        return this.sum[k] + (i - k) * (this.sum[k + 1] - this.sum[k]);
     };
     
     FreqTrack.prototype.mean = function (start, end) {
@@ -888,8 +837,9 @@
         const a = Math.max(0, Math.min(this.n, Math.round(start) - this.base));
         const b = Math.max(0, Math.min(this.n, Math.round(end) - this.base));
         if (b <= a) return 0;
-        const v = this.f.slice(a, b).sort();
-        return v[v.length >> 1];
+        const v = new Float32Array(b - a);
+        for (let i = a; i < b; i++) v[i - a] = this.at(i);
+        return v.sort()[v.length >> 1];
     };
     
     // Abandon des échantillons antérieurs à l'indice absolu 'from'
@@ -897,24 +847,147 @@
         const d = Math.min(this.n, Math.floor(from - this.base));
         if (d <= 0) return;
         const s0 = this.sum[d];
-        for (let k = 0; k + d <= this.n; k++) {
-            if (k + d < this.n) this.f[k] = this.f[k + d];
-            this.sum[k] = this.sum[k + d] - s0;
-        }
+        for (let k = 0; k + d <= this.n; k++) this.sum[k] = this.sum[k + d] - s0;
         this.n -= d;
         this.base += d;
     };
     
-    let fileTrack = null;
+    // ==========================================================================
+    // PISTE DE SYNCHRO : signal ramené à 1200 Hz et sommé par pas de 0,5 ms.
+    // Corrélation avec un ton de 1200 Hz sur un intervalle quelconque (filtre
+    // adapté à l'impulsion de synchro), rapportée à l'énergie reçue :
+    // 1 = ton pur, proche de 0 = image ou bruit, quel que soit le niveau.
+    // ==========================================================================
     
-    function getFileTrack() {
-        if (!demodulatedFreq) demodulateFullAudio();
-        if (!fileTrack) {
-            fileTrack = new FreqTrack(sampleRate, demodulatedFreq.length);
-            fileTrack.push(demodulatedFreq);
-        }
-        return fileTrack;
+    const DEMOD_WIDE = [1900, 1950, 69];      // centre, coupure (Hz), longueur à 44,1 kHz
+    const DEMOD_NARROW = [1750, 800, 95];
+    
+    function SyncTrack(rate, decim, seconds) {
+        this.step = Math.max(1, Math.round(rate / 2000));    // échantillons audio par pas
+        this.hop = this.step / decim;                        // pas, en échantillons de piste
+        this.hopMs = this.step * 1000 / rate;
+        const size = Math.ceil(seconds * rate / this.step) + 16;
+        this.re = new Float32Array(size);
+        this.im = new Float32Array(size);
+        this.en = new Float32Array(size);
+        this.base = 0;
+        this.n = 0;
+        const w = 2 * Math.PI * (DEMOD_WIDE[0] - 1200) / rate;
+        this.cw = Math.cos(w); this.sw = Math.sin(w);
+        this.oc = 1; this.os = 0;
+        this.ar = this.ai = this.ae = this.k = 0;
     }
+    
+    SyncTrack.prototype.push = function (zi, zq) {
+        this.ar += zi * this.oc - zq * this.os;
+        this.ai += zq * this.oc + zi * this.os;
+        this.ae += zi * zi + zq * zq;
+        const c = this.oc * this.cw - this.os * this.sw;
+        this.os = this.os * this.cw + this.oc * this.sw;
+        this.oc = c;
+        if (++this.k < this.step) return;
+        const g = 1 / Math.hypot(this.oc, this.os);
+        this.oc *= g; this.os *= g;
+        if (this.n === this.re.length) {
+            for (const a of ['re', 'im', 'en']) { const t = new Float32Array(this.n * 2); t.set(this[a]); this[a] = t; }
+        }
+        this.re[this.n] = this.ar; this.im[this.n] = this.ai; this.en[this.n] = this.ae;
+        this.n++;
+        this.ar = this.ai = this.ae = this.k = 0;
+    };
+    
+    SyncTrack.prototype.dropBefore = function (from) {
+        const d = Math.min(this.n, Math.floor(from / this.hop) - this.base);
+        if (d <= 0) return;
+        for (const a of [this.re, this.im, this.en]) a.copyWithin(0, d, this.n);
+        this.n -= d;
+        this.base += d;
+    };
+    
+    // Corrélation sur [start, end[ (échantillons de piste), somme de tranches
+    // d'environ 4,5 ms (tolérance de ±100 Hz autour de 1200 + off).
+    // 'out', facultatif, cumule le produit des tranches voisines : son argument
+    // donne l'écart de fréquence restant.
+    SyncTrack.prototype.tone = function (start, end, off, out) {
+        const a = start / this.hop - this.base, b = end / this.hop - this.base;
+        if (a < 0 || b > this.n || b <= a) return 0;
+        const ms = (b - a) * this.hopMs;
+        const parts = Math.max(2, Math.round(ms / 4.5)), len = (b - a) / parts;
+        const dw = -2 * Math.PI * off * this.hopMs / 1000, cr = Math.cos(dw), sr = Math.sin(dw);
+        let c = 1, s = 0, i = Math.floor(a), energy = 0, power = 0, pr = 0, pi = 0;
+        for (let p = 0; p < parts; p++) {
+            const x0 = a + p * len, x1 = p === parts - 1 ? b : x0 + len;
+            let r = 0, m = 0;
+            for (;;) {
+                const w = Math.min(i + 1, x1) - Math.max(i, x0);
+                if (w > 0) {
+                    r += w * (this.re[i] * c - this.im[i] * s);
+                    m += w * (this.im[i] * c + this.re[i] * s);
+                    energy += w * this.en[i];
+                }
+                if (i + 1 >= x1) break;
+                const t = c * cr - s * sr; s = s * cr + c * sr; c = t;
+                i++;
+            }
+            power += r * r + m * m;
+            if (out && p > 0) { out.re += r * pr + m * pi; out.im += m * pr - r * pi; out.ms = len * this.hopMs; }
+            pr = r; pi = m;
+            if (i + 1 === x1) { const t = c * cr - s * sr; s = s * cr + c * sr; c = t; i++; }
+        }
+        // Perte due à la rotation de 'off' à l'intérieur d'un pas, compensée
+        const u = Math.PI * off * this.hopMs / 1000, loss = Math.abs(u) > 1e-6 ? Math.sin(u) / u : 1;
+        return energy > 0 ? power / (energy * len * this.step * loss * loss) : 0;
+    };
+    
+    // ==========================================================================
+    // RÉCEPTEUR, COMMUN AU FICHIER ET AU MICRO : deux démodulateurs, bande large
+    // (détails fins, signal propre) et bande étroite (signal faible, bruit et
+    // ronflement hors bande éliminés), et la piste de synchro
+    // ==========================================================================
+    
+    function Receiver(rate, trackRate, seconds) {
+        this.decim = Math.max(1, Math.floor(rate / trackRate));
+        this.rate = rate / this.decim;
+        this.spm = this.rate / 1000;              // échantillons de piste par ms
+        const capacity = Math.ceil(this.rate * seconds) + 16;
+        this.sync = new SyncTrack(rate, this.decim, seconds);
+        this.wide = new FreqTrack(this.rate, capacity);
+        this.narrow = new FreqTrack(this.rate, capacity);
+        this.chains = [[DEMOD_WIDE, this.wide], [DEMOD_NARROW, this.narrow]].map(([spec, track]) => {
+            const demod = new StreamDemod(rate, ...spec);
+            return { demod, track, skip: demod.delay, acc: 0, k: 0 };
+        });
+    }
+    
+    // Longueur disponible sur les deux pistes
+    Object.defineProperty(Receiver.prototype, 'len', {
+        get() { return Math.min(this.wide.len, this.narrow.len); }
+    });
+    Object.defineProperty(Receiver.prototype, 'base', { get() { return this.wide.base; } });
+    
+    Receiver.prototype.process = function (samples) {
+        for (const c of this.chains) {
+            const { f, re, im } = c.demod.process(samples);
+            const sync = c.track === this.wide ? this.sync : null;
+            const first = Math.min(c.skip, f.length);
+            c.skip -= first;
+            for (let i = first; i < f.length; i++) {
+                c.acc += f[i];
+                if (++c.k === this.decim) { c.track.push(c.acc / this.decim); c.acc = c.k = 0; }
+                if (sync) sync.push(re[i], im[i]);
+            }
+        }
+    };
+    
+    Receiver.prototype.dropBefore = function (from) {
+        this.wide.dropBefore(from);
+        this.narrow.dropBefore(from);
+        this.sync.dropBefore(from);
+    };
+    
+    // ==========================================================================
+    // VIS
+    // ==========================================================================
     
     // VIS : amorce 1900 Hz, front vers le bit de start 1200 Hz (repère), 7 bits
     // de 30 ms poids faible en premier (1100 Hz = 1, 1300 Hz = 0), parité paire,
@@ -1004,20 +1077,207 @@
         return best;
     }
     
-    // Droite des moindres carrés pos = a + b * ligne, avec rejet des écarts > 1 ms
-    function fitLine(points, spm) {
-        let pts = points;
-        let a = 0, b = 0;
-        for (let pass = 0; pass < 3; pass++) {
-            const n = pts.length;
-            if (n < 2) break;
-            let sx = 0, sy = 0, sxx = 0, sxy = 0;
-            for (const [x, y] of pts) { sx += x; sy += y; sxx += x * x; sxy += x * y; }
-            b = (n * sxy - sx * sy) / (n * sxx - sx * sx);
-            a = (sy - b * sx) / n;
-            pts = points.filter(([x, y]) => Math.abs(y - (a + b * x)) < spm);
+    // ==========================================================================
+    // HORLOGE DE LIGNE : fin de la synchro n = a + b·n. Chaque synchro est
+    // cherchée autour de la position prédite et pèse selon sa netteté ; une
+    // synchro noyée ne pèse presque rien et la position prédite est utilisée.
+    // ==========================================================================
+    
+    const CLOCK_SPREAD = 5e-4;                // écart d'horloge exploré : ±500 ppm
+    
+    function LineClock(rx, mode, a, b, off) {
+        this.rx = rx;
+        this.mode = mode;
+        this.syncMs = mode.syncMs;
+        this.a = a;
+        this.b = b;
+        this.off = off;
+        this.b0 = b;
+        this.track = rx.narrow;
+        this.points = new Map();              // ligne -> { pos, q, ok }
+        this.minQ = 3 * Math.max(2, Math.round(mode.syncMs / 4.5)) / (2 * DEMOD_WIDE[1] / 1000 * mode.syncMs);
+    }
+    
+    LineClock.prototype.pos = function (n) { return this.a + this.b * n; };
+    
+    // Netteté de la synchro finissant en 'end'
+    LineClock.prototype.quality = function (end) {
+        return this.rx.sync.tone(end - this.syncMs * this.rx.spm, end, this.off);
+    };
+    
+    // Mesure de la synchro n à ±win ms : meilleur accord du filtre adapté, puis
+    // front 1200 -> 1500 Hz s'il est lisible
+    LineClock.prototype.measure = function (n, win) {
+        const spm = this.rx.spm, h = 0.5 * spm, steps = Math.round(win / 0.5), p0 = this.pos(n);
+        const q = [];
+        // À netteté égale (stop du VIS collé à la première synchro), la plus proche
+        const near = i => q[i] * (1 - 0.03 * Math.abs(i - steps) / steps);
+        let k = 0;
+        for (let i = 0; i <= 2 * steps; i++) {
+            q.push(this.quality(p0 + (i - steps) * h));
+            if (near(i) > near(k)) k = i;
         }
-        return { a, b, used: pts.length };
+        let pos = p0 + (k - steps) * h;
+        if (k > 0 && k < 2 * steps) {
+            const d = q[k - 1] - 2 * q[k] + q[k + 1];
+            if (d < 0) pos += h * 0.5 * (q[k - 1] - q[k + 1]) / d;
+        }
+        const edge = q[k] >= this.minQ ? findSyncEnd(this.track, pos, 1.2, this.syncMs, this.off) : -1;
+        this.points.set(n, { pos: edge >= 0 ? edge : pos, q: q[k], ok: false });
+    };
+    
+    // Moindres carrés pondérés : toutes les synchros comptent, avec un poids
+    // continu selon leur netteté et leur écart au modèle. La période part de sa
+    // valeur attendue (peu de lignes : elle n'en bouge pas).
+    LineClock.prototype.fit = function () {
+        const spm = this.rx.spm, prior = Math.pow(0.3 * spm / (3e-4 * this.b0), 2);
+        for (const scale of [2, 1, 0.5, 0.5]) {
+            let sw = 0, sx = 0, sy = 0;
+            const all = [];
+            for (const [n, p] of this.points) {
+                const r = (p.pos - this.pos(n)) / (scale * spm), g = 1 + r * r;
+                const w = p.q * p.q / (g * g), y = p.pos - this.b0 * n;
+                all.push([n, y, w]);
+                sw += w; sx += w * n; sy += w * y;
+            }
+            if (!(sw > 0)) return;
+            const mx = sx / sw, my = sy / sw;
+            let sxx = prior, sxy = 0;
+            for (const [n, y, w] of all) { sxx += w * (n - mx) * (n - mx); sxy += w * (n - mx) * (y - my); }
+            const slope = sxy / sxx;
+            this.b = this.b0 + slope;
+            this.a = my - slope * mx;
+        }
+        // Repère d'affichage et de suivi : synchro nette et à sa place
+        for (const [n, p] of this.points) p.ok = p.q >= this.minQ && Math.abs(p.pos - this.pos(n)) < spm;
+    };
+    
+    LineClock.prototype.used = function () {
+        return [...this.points].filter(([, p]) => p.ok);
+    };
+    
+    // Rapport signal/bruit (linéaire) et écart de fréquence, au cœur des
+    // synchros retenues
+    LineClock.prototype.signal = function () {
+        const spm = this.rx.spm, L = this.syncMs, out = { re: 0, im: 0, ms: 0 }, q = [];
+        for (const [n] of this.used()) {
+            const end = this.pos(n);
+            q.push(this.rx.sync.tone(end - 0.8 * L * spm, end - 0.2 * L * spm, this.off, out));
+        }
+        if (!q.length) return { snr: 0, df: 0 };
+        const m = median(q), part = 0.6 * L / Math.max(2, Math.round(0.6 * L / 4.5));
+        const noise = 1 / (2 * DEMOD_WIDE[1] / 1000 * part);
+        return {
+            snr: Math.max(0, (m - noise) / Math.max(1e-4, 1 - m)),
+            df: Math.atan2(out.im, out.re) / (2 * Math.PI) * 1000 / out.ms
+        };
+    };
+    
+    // ==========================================================================
+    // REPLIEMENT : netteté de synchro cumulée modulo la période de ligne ; la
+    // synchro, toujours au même endroit, sort du bruit. Plusieurs périodes
+    // essayées (±500 ppm) : phase et période sortent ensemble.
+    // ==========================================================================
+    
+    const FOLD_MIN_Z = 9;                     // pic retenu : écarts au fond du profil
+    
+    // Netteté tous les 'step' ms sur [from, to[, pour une durée de synchro
+    function syncProfile(rx, syncMs, from, to, off) {
+        const spm = rx.spm, n = Math.max(0, Math.floor((to - from) / spm));
+        const v = new Float32Array(n);
+        for (let i = 0; i < n; i++) v[i] = rx.sync.tone(from + (i - syncMs) * spm, from + i * spm, off);
+        return v;
+    }
+    
+    // Profil v (1 valeur par ms), lignes de 'period' ms : { phase, period, q, z }
+    function foldProfile(v, i0, i1, period, syncMs, spread) {
+        const lines = Math.floor((i1 - i0) / period);
+        if (lines < 3) return null;
+        const bins = Math.floor(period), guard = Math.ceil(syncMs) + 2;
+        const dp = syncMs / 3 / lines, steps = Math.ceil(spread * period / dp);
+        const sum = new Float32Array(bins);
+        let best = null;
+        for (let s = -steps; s <= steps; s++) {
+            const T = period + s * dp;
+            sum.fill(0);
+            for (let n = 0; n < lines; n++) {
+                const o = i0 + Math.round(n * T);
+                const m = Math.min(bins, v.length - o);
+                for (let j = 0; j < m; j++) sum[j] += v[o + j];
+            }
+            let k = 0;
+            for (let j = 1; j < bins; j++) if (sum[j] > sum[k]) k = j;
+            if (!best || sum[k] > best.peak) best = { peak: sum[k], k, T, sum: sum.slice() };
+        }
+        // Fond et dispersion hors du pic ; second pic : période fausse
+        const rest = [];
+        let second = 0;
+        for (let j = 0; j < bins; j++) {
+            const d = Math.abs(j - best.k);
+            if (Math.min(d, bins - d) > guard) { rest.push(best.sum[j]); if (best.sum[j] > second) second = best.sum[j]; }
+        }
+        const floor = median(rest), mad = median(rest.map(x => Math.abs(x - floor))) * 1.4826 + 1e-6;
+        const z = (best.peak - floor) / mad;
+        return { phase: i0 + best.k, period: best.T, lines, ratio: (best.peak - floor) / (second - floor), q: best.peak / lines, floor: floor / lines, z,
+                 clear: z >= FOLD_MIN_Z && best.peak - floor > 1.6 * (second - floor) };
+    }
+    
+    // Horloge calée sur un repliement ; lignes comptées depuis 'origin', la
+    // synchro 0 étant la plus proche de cette position
+    function clockFromFold(rx, mode, f, from, origin, off) {
+        const spm = rx.spm, b = f.period * spm, p = from + f.phase * spm;
+        const shift = Math.round((p - origin) / b);
+        return { clock: new LineClock(rx, mode, p - shift * b, b, off), first: shift, last: shift + f.lines - 1 };
+    }
+    
+    // Première ligne de la suite de synchros : somme maximale de l'excès de
+    // netteté sur le seuil (à mi-chemin du fond et du pic) et sur celle donnée
+    // par l'ancienne horloge, s'il y en a une
+    function firstSyncLine(clock, n0, n1, f, old) {
+        const mid = (f.q + f.floor) / 2;
+        let best = -Infinity, bestFrom = n0, sum = 0, from = n0;
+        for (let n = n0; n <= n1; n++) {
+            if (sum <= 0) { sum = 0; from = n; }
+            sum += clock.quality(clock.pos(n)) - (old ? Math.max(mid, old.quality(old.pos(n))) : mid);
+            if (sum > best) { best = sum; bestFrom = from; }
+        }
+        return bestFrom;
+    }
+    
+    // Mode reconnu sans VIS : période dont le repliement donne le pic le plus
+    // haut, parmi 'names', sur des fenêtres de 12 puis 60 s
+    function detectMode(rx, names, from, to, off) {
+        from = Math.max(from, rx.base + 25 * rx.spm);
+        const profiles = {};
+        for (const k of names) {
+            const s = SSTV_MODES[k].syncMs;
+            if (!profiles[s]) profiles[s] = syncProfile(rx, s, from, to, off);
+        }
+        const total = Math.floor((to - from) / rx.spm);
+        for (const span of [12000, 60000]) {
+            for (let i0 = 0; i0 === 0 || i0 + span / 2 < total; i0 += span / 2) {
+                const i1 = Math.min(total, i0 + span);
+                const found = [];
+                for (const k of names) {
+                    const mode = SSTV_MODES[k];
+                    const f = foldProfile(profiles[mode.syncMs], i0, i1, modeLayout(mode).period, mode.syncMs, CLOCK_SPREAD);
+                    if (f && f.clear) found.push({ k, mode, f });
+                }
+                found.sort((x, y) => (y.f.q - y.f.floor) - (x.f.q - x.f.floor));
+                for (const { k, mode, f } of found) {
+                    // Horloge affinée, début d'image, puis synchros vérifiées ligne par ligne
+                    const { clock, first, last } = clockFromFold(rx, mode, f, from, from, off);
+                    for (let n = first; n <= last; n++) clock.measure(n, 4);
+                    clock.fit();
+                    const n0 = Math.ceil((from - clock.a) / clock.b), n1 = Math.floor((to - clock.a) / clock.b);
+                    const line = firstSyncLine(clock, n0, n1, f);
+                    const heard = clock.used().filter(([n]) => n >= line).length;
+                    if (heard < 4 || heard < 0.5 * (last - Math.max(first, line) + 1)) continue;
+                    return { modeName: k, clock, line, start: clock.pos(line) - modeLayout(mode).firstSyncEnd * rx.spm };
+                }
+            }
+        }
+        return null;
     }
     
     // Conversion Y, R-Y, B-Y (0-255) -> RGB, BT.601 échelle studio (Barber N7CXI)
@@ -1086,30 +1346,43 @@
         return L;
     }
     
+    // Horloge nominale d'une image commençant en 'start'
+    function startClock(modeName, start, spm) {
+        const L = modeLayout(SSTV_MODES[modeName]);
+        return { a: start + L.firstSyncEnd * spm, b: L.period * spm };
+    }
+    
     // ==========================================================================
     // DÉCODEUR D'IMAGE, COMMUN AU FICHIER ET AU MICRO
-    // Fin de synchro recherchée à chaque ligne : sans synchro récente, sur une
-    // demi-période (accrochage) ; accroché, à ±4 ms. Sans synchro, la ligne
-    // avance au rythme nominal. Horloge mesurée (droite des moindres carrés)
-    // sur les synchros trouvées depuis l'accrochage.
+    // Chaque ligne est lue à la position prédite par l'horloge, synchro visible
+    // ou non. Sans horloge connue, repliement des lignes reçues jusqu'à la
+    // trouver, puis relecture. Une coupure du son (saut de phase) ouvre un
+    // nouveau segment d'horloge ; une nouvelle émission, une nouvelle image.
     // ==========================================================================
     
-    function ImageDecoder(track, modeName, start, off, image, locked) {
-        this.track = track;
+    const WIDE_MIN_SNR = 160;                 // 22 dB : au-delà, lecture en bande large
+    const LOST_LINES = 8;
+    
+    // clock : { a, b } si la position des synchros est connue (VIS, image
+    // précédente), sinon null
+    function ImageDecoder(rx, modeName, start, off, image, clock) {
+        this.rx = rx;
         this.modeName = modeName;
         this.mode = SSTV_MODES[modeName];
         this.L = modeLayout(this.mode);
         this.start = start;
         this.off = off || 0;
-        this.spm = track.rate / 1000;
-        this.T = this.L.period * this.spm;
+        this.track = rx.narrow;
         this.n = 0;
-        this.points = [];
-        this.lastFound = locked ? -1 : -100;
         this.rows = [];
-        this.expected = start + this.L.firstSyncEnd * this.spm;
+        this.next = null;                     // horloge de l'image suivante, si coupée
+        this.snr = 0;
+        this.synced = !!clock;
+        const T = this.L.period * rx.spm;
+        this.segs = [{ from: 0, clock: new LineClock(rx, this.mode,
+            clock ? clock.a : start + this.L.firstSyncEnd * rx.spm, clock ? clock.b : T, this.off) }];
         this.image = image || ImageDecoder.blank(this.mode);
-        this.quiet = false;     // lecture sans dessin (redécodage du tampon)
+        this.quiet = false;                   // lecture sans dessin (redécodage du tampon)
     }
     
     ImageDecoder.blank = function (mode) {
@@ -1118,53 +1391,128 @@
         return img;
     };
     
-    // Traite les synchros dont les données sont arrivées ; true en fin d'image.
+    Object.defineProperty(ImageDecoder.prototype, 'seg', { get() { return this.segs[this.segs.length - 1]; } });
+    Object.defineProperty(ImageDecoder.prototype, 'expected', { get() { return this.seg.clock.pos(this.n); } });
+    
+    // Traite les lignes dont les données sont arrivées ; true en fin d'image.
     // atEnd : plus aucune donnée à venir, la dernière ligne est lue telle quelle.
     ImageDecoder.prototype.step = function (atEnd) {
-        const L = this.L, spm = this.spm, track = this.track;
+        const L = this.L, spm = this.rx.spm;
         while (this.n < L.syncs) {
-            const locked = this.n - this.lastFound <= 3;
-            const win = locked ? 4 : L.period / 2;
-            if (track.len < this.expected + Math.max(win + 3, L.maxEnd * 1.01 + 2) * spm) {
-                if (!atEnd || this.expected >= track.len) return false;
+            const expected = this.expected;
+            if (this.rx.len < expected + (Math.max(8, L.maxEnd * 1.01) + 2) * spm) {
+                if (!atEnd || expected >= this.rx.len) return false;
             }
-            
-            const n = this.n;
-            const pos = findSyncEnd(track, this.expected, win, this.mode.syncMs, this.off);
-            if (pos >= 0) {
-                if (!locked) this.points = [];
-                this.points.push([n, pos]);
-                this.lastFound = n;
-            }
-            
-            let syncEnd, k = 1, next;
-            if (this.points.length >= 8) {
-                const fit = fitLine(this.points, spm);
-                syncEnd = fit.a + fit.b * n;
-                k = fit.b / this.T;
-                next = fit.a + fit.b * (n + 1);
-            } else {
-                syncEnd = pos >= 0 ? pos : this.expected;
-                next = syncEnd + this.T;
-            }
-            
-            this.read(n, syncEnd, k);
+            const n = this.n++;
+            if (this.synced) {
+                this.seg.clock.measure(n, 4);
+                this.seg.clock.fit();
+                if (this.lost(n) && this.resync(n)) return true;
+            } else if (n >= 3 && n % 4 === 3 && this.resync(n)) return true;
+            if (this.synced && n % 8 === 7) this.tune();
+            this.read(n);
             this.draw(n);
-            this.expected = next;
-            this.n++;
         }
         return true;
     };
     
-    // Fin d'image : relecture avec l'horloge mesurée sur toutes les synchros
+    // Synchro perdue : moins de deux des six dernières lignes mesurées
+    ImageDecoder.prototype.lost = function (n) {
+        const { from, clock } = this.seg;
+        if (n - from < 5) return false;
+        let ok = 0;
+        for (let i = n - 5; i <= n; i++) if (clock.points.get(i)?.ok) ok++;
+        return ok < 2;
+    };
+    
+    // Repliement des dernières lignes. Synchro trouvée ailleurs qu'à la position
+    // prédite : nouveau segment, ou image suivante (true) si rien ne la relie
+    // aux lignes déjà mesurées.
+    ImageDecoder.prototype.resync = function (n) {
+        const { rx, mode, L, off } = this, spm = rx.spm, old = this.seg.clock;
+        const n0 = Math.max(this.synced ? this.seg.from : 0, n - (this.synced ? 15 : 63));
+        const from = old.pos(n0) - old.b / 2, to = Math.min(rx.len, old.pos(n) + old.b / 2 + 2 * spm);
+        const v = syncProfile(rx, mode.syncMs, from, to, off);
+        const f = foldProfile(v, 0, v.length, old.b / spm, mode.syncMs, this.synced ? 1e-4 : CLOCK_SPREAD);
+        if (!f || !f.clear) return false;
+        const c = clockFromFold(rx, mode, f, from, old.pos(0) + (this.synced ? (old.b - f.period * spm) * n : 0), off);
+        const clock = c.clock;
+        if (this.synced) {
+            // Même position : signal simplement affaibli
+            const d = clock.pos(n) - old.pos(n);
+            if (Math.abs(d) < spm || f.q < 1.3 * old.quality(old.pos(n))) return false;
+        }
+        const first = Math.max(0, Math.min(n, firstSyncLine(clock, n0, n, f, this.synced ? old : null)));
+        for (let i = first; i <= n; i++) clock.measure(i, 4);
+        clock.fit();
+        clock.b0 = this.L.period * spm;
+        clock.track = this.track;
+        
+        // Dernière ligne mesurée avant ce nouveau calage
+        let last = -Infinity;
+        for (const s of this.segs) for (const [i] of s.clock.used()) if (i < first && i > last) last = i;
+        this.synced = true;
+        if (first > 2 && first - last > LOST_LINES) {
+            this.n = first;
+            this.next = { a: clock.pos(first), b: clock.b };
+            return true;
+        }
+        if (last === -Infinity) this.segs = [{ from: 0, clock }];
+        else {
+            for (const i of [...old.points.keys()]) if (i >= first) old.points.delete(i);
+            this.segs.push({ from: first, clock });
+        }
+        this.tune();
+        for (let i = this.seg.from; i < n; i++) { this.read(i); this.draw(i); }
+        return false;
+    };
+    
+    // Fréquence (AFC) et largeur de bande réglées sur les synchros mesurées
+    ImageDecoder.prototype.tune = function () {
+        const clock = this.seg.clock, used = clock.used().length;
+        if (used < 4) return;
+        const s = clock.signal();
+        if (Math.abs(s.df) >= 3 && Math.abs(this.off + s.df) < 350) {
+            this.off += s.df;
+            for (const g of this.segs) g.clock.off = this.off;
+        }
+        this.snr = clock.signal().snr;
+        this.track = this.snr >= WIDE_MIN_SNR ? this.rx.wide : this.rx.narrow;
+        clock.track = this.track;
+    };
+    
+    // Fin d'image : mesures reprises avec l'horloge complète, puis relecture
     ImageDecoder.prototype.finish = function () {
-        if (this.points.length >= 8) {
-            const fit = fitLine(this.points, this.spm);
-            const k = fit.b / this.T;
-            for (let n = this.points[0][0]; n < this.n; n++) this.read(n, fit.a + fit.b * n, k);
-            this.period = fit.b / this.spm;
+        if (this.synced) {
+            this.tune();
+            for (const { clock } of this.segs) {
+                for (const n of [...clock.points.keys()]) clock.measure(n, 2);
+                clock.fit();
+            }
+            this.tune();
+            for (let n = 0; n < this.n; n++) this.read(n);
         }
         this.drawAll();
+    };
+    
+    // Lignes dont la synchro a été mesurée ; les autres sont prédites
+    ImageDecoder.prototype.measured = function () {
+        return this.segs.reduce((t, s) => t + s.clock.used().length, 0);
+    };
+    
+    // Position de la dernière synchro mesurée (à défaut, début de l'image)
+    ImageDecoder.prototype.lastHeard = function () {
+        for (let k = this.segs.length - 1; k >= 0; k--) {
+            const u = this.segs[k].clock.used();
+            if (u.length) return u[u.length - 1][1].pos;
+        }
+        return this.start;
+    };
+    
+    ImageDecoder.prototype.clockAt = function (n) {
+        let k = this.segs.length - 1;
+        while (k > 0 && this.segs[k].from > n) k--;
+        return this.segs[k].clock;
     };
     
     ImageDecoder.prototype.drawAll = function () {
@@ -1174,23 +1522,27 @@
         this.quiet = q;
     };
     
-    // Début de l'image suivante (images enchaînées)
-    ImageDecoder.prototype.nextStart = function () {
-        return this.expected - this.L.firstSyncEnd * this.spm;
+    // Image suivante : horloge conservée si elle est connue
+    ImageDecoder.prototype.following = function (image) {
+        const c = this.seg.clock;
+        const next = this.next || (this.synced ? { a: c.pos(this.n), b: c.b } : null);
+        const first = this.next ? this.next.a : this.expected;
+        return new ImageDecoder(this.rx, this.modeName, first - this.L.firstSyncEnd * this.rx.spm, this.off, image, next);
     };
     
     ImageDecoder.prototype.rowsDone = function () {
         return Math.min(this.mode.height, this.n * this.L.rowsPerSync);
     };
     
-    ImageDecoder.prototype.read = function (n, syncEnd, k) {
-        const m = this.mode, spm = this.spm, r = {};
+    ImageDecoder.prototype.read = function (n) {
+        const m = this.mode, spm = this.rx.spm, r = {}, clock = this.clockAt(n);
+        const end = clock.pos(n), k = clock.b / (this.L.period * spm);
         for (const g of this.L.segs) {
-            r[g.ch] = readPixels(this.track, syncEnd + g.at * spm * k, g.ms * k, m.width, this.off);
+            r[g.ch] = readPixels(this.track, end + g.at * spm * k, g.ms * k, m.width, this.off);
         }
         if (this.L.sepAt !== undefined) {
             // Robot36 : séparateur 1500 Hz -> R-Y ; 2300 Hz -> B-Y ; ambigu : parité
-            const s0 = syncEnd + this.L.sepAt * spm * k;
+            const s0 = end + this.L.sepAt * spm * k;
             const f = this.track.mean(s0 + 0.5 * spm * k, s0 + (m.separatorMs - 0.5) * spm * k) - this.off;
             r.isCr = f < 1700 ? true : f > 2100 ? false : (n % 2 === 0);
         }
@@ -1266,44 +1618,11 @@
         }
     };
     
-    // Début d'image sans VIS : trois fins de synchro espacées d'une période
-    function findImageStart(track, modeName, from, off) {
-        const L = modeLayout(SSTV_MODES[modeName]);
-        const spm = track.rate / 1000, T = L.period * spm, syncMs = SSTV_MODES[modeName].syncMs;
-        for (let e = Math.max(from, track.base) + L.firstSyncEnd * spm; e < track.len - 2 * T; e += T / 2) {
-            const p0 = findSyncEnd(track, e, L.period / 4 + 1, syncMs, off);
-            if (p0 < 0) continue;
-            const p1 = findSyncEnd(track, p0 + T, 2, syncMs, off);
-            if (p1 < 0) continue;
-            if (findSyncEnd(track, p1 + T, 2, syncMs, off) < 0) continue;
-            return Math.max(track.base, Math.round(p0 - L.firstSyncEnd * spm));
-        }
-        return Math.max(from, track.base);
-    }
-    
-    // Mode fichier : décodage complet et affichage
-    function decodeFileImage(modeName, imageStart) {
-        const mode = SSTV_MODES[modeName];
-        const canvas = document.getElementById('canvas');
-        canvas.width = mode.width;
-        canvas.height = mode.height;
-        const ctx = canvas.getContext('2d');
-        const dec = new ImageDecoder(getFileTrack(), modeName, imageStart, dopplerOffset);
-        dec.quiet = true;
-        dec.step(true);
-        dec.finish();
-        log(`${mode.name}: ${dec.points.length}/${dec.n} syncs` + (dec.period ? `, period ${dec.period.toFixed(4)}ms` : ''));
-        const imgData = ctx.createImageData(mode.width, mode.height);
-        imgData.data.set(dec.image);
-        ctx.putImageData(imgData, 0, 0);
-        document.getElementById('imageTitle').textContent = T.h_image + ' — ' + mode.name;
-        document.getElementById('saveBtn').disabled = false;
-    }
-    
     // ==========================================================================
     // DIAGNOSTIC DU FICHIER (repris du diagnostic 2.0)
     // ==========================================================================
     
+    let fileRx = null;        // fichier démodulé
     let diagTrack = null;     // piste de fréquence du fichier
     let diagResult = null;    // dernières mesures
     let markA = null, markB = null;
@@ -1329,37 +1648,68 @@
         return s1;
     }
     
-    const median = v => { if (!v.length) return NaN; const s = [...v].sort((a, b) => a - b); return s[s.length >> 1]; };
-    
-    // Mesures sur le fichier, AFC, puis décodage
+    // Mesures sur le fichier et décodage. Mode : celui choisi, sinon le VIS,
+    // sinon les synchros. AFC et horloge : celles du décodeur.
     function runFile() {
         if (!audioData) return;
-        diagTrack = getFileTrack();
-        const choice = document.getElementById('forceMode').value;
-        const vis = findVIS(diagTrack, 0, diagTrack.len, 0, () => {});
-        const modeName = choice === 'auto' ? (vis && VIS_TO_MODE[vis.visCode]) : choice;
-        showStatus('');
-        diagResult = { vis, modeName };
-        dopplerOffset = 0;
-        
-        if (!modeName) {
-            showStatus(T.no_vis);
-            clearImage();
+        if (!fileRx) fileRx = receiveFile(audioData, sampleRate);
+        diagTrack = fileRx.wide;
+        const choice = document.getElementById('forceMode').value, spm = fileRx.spm;
+        const vis = findVIS(fileRx.narrow, 0, fileRx.len, 0, log);
+        let modeName = choice === 'auto' ? (vis && VIS_TO_MODE[vis.visCode]) || null : choice;
+        let start = 0, off = 0, source = choice === 'auto' ? 'vis' : 'forced', clock = null;
+        if (vis && modeName) {
+            start = vis.imageStart;
+            off = vis.shift;
+            clock = startClock(modeName, start, spm);
         } else {
-            // AFC : décalage de l'amorce du VIS, affiné sur les synchros (1200 Hz)
-            const off0 = vis ? vis.shift : 0;
-            measureSyncs(modeName, vis, off0);
-            if (diagResult.fit && Math.abs(diagResult.syncFreq - 1200 - off0) >= 20) {
-                measureSyncs(modeName, vis, diagResult.syncFreq - 1200);
+            const d = detectMode(fileRx, modeName ? [modeName] : BASE_MODES, 0, fileRx.len, 0);
+            if (d) {
+                if (!modeName) source = 'sync';
+                modeName = d.modeName;
+                start = d.start;
+                clock = { a: d.clock.pos(d.line), b: d.clock.b };
             }
-            dopplerOffset = diagResult.fit ? diagResult.syncFreq - 1200 : 0;
-            diagResult.afc = dopplerOffset;
-            if (!diagResult.fit) showStatus(T.no_sync);
-            decodeFileImage(modeName, diagResult.start);
         }
+        diagResult = { vis, modeName, source };
+        if (modeName) {
+            let dec = new ImageDecoder(fileRx, modeName, start, off, null, clock);
+            for (;;) {
+                dec.quiet = true;
+                dec.step(true);
+                if (!dec.next || dec.measured() >= 8) break;
+                dec = dec.following(null);        // lignes sans signal avant l'image
+            }
+            dec.finish();
+            measureDecoder(dec);
+            showFileImage(dec);
+        } else {
+            clearImage();
+        }
+        showStatus(!modeName ? T.no_mode : diagResult.clock ? '' : T.no_sync);
         drawResults();
         drawDrift();
         drawFreq();
+    }
+    
+    // Fichier démodulé par blocs d'une seconde
+    function receiveFile(samples, rate) {
+        const rx = new Receiver(rate, 22050, samples.length / rate + 1);
+        for (let i = 0; i < samples.length; i += rate) rx.process(samples.subarray(i, i + rate));
+        rx.process(new Float32Array(Math.round(rate / 100)));   // vidage des filtres
+        return rx;
+    }
+    
+    function showFileImage(dec) {
+        const canvas = document.getElementById('canvas');
+        canvas.width = dec.mode.width;
+        canvas.height = dec.mode.height;
+        const ctx = canvas.getContext('2d');
+        const imgData = ctx.createImageData(dec.mode.width, dec.mode.height);
+        imgData.data.set(dec.image);
+        ctx.putImageData(imgData, 0, 0);
+        document.getElementById('imageTitle').textContent = T.h_image + ' — ' + dec.mode.name;
+        document.getElementById('saveBtn').disabled = false;
     }
     
     function clearImage() {
@@ -1369,49 +1719,30 @@
         document.getElementById('saveBtn').disabled = true;
     }
     
-    // Fins de synchro suivies comme dans le décodeur, puis droite des moindres carrés
-    function measureSyncs(modeName, vis, off) {
-        const m = SSTV_MODES[modeName], L = modeLayout(m);
-        const spm = diagTrack.rate / 1000, Tn = L.period * spm;
-        const start = vis ? vis.imageStart : findImageStart(diagTrack, modeName, 0, off);
-        const all = [];
-        let recent = [], lastFound = -100, expected = start + L.firstSyncEnd * spm;
-        for (let n = 0; n < L.syncs && expected < diagTrack.len; n++) {
-            const locked = n - lastFound <= 3;
-            const pos = findSyncEnd(diagTrack, expected, locked ? 4 : L.period / 2, m.syncMs, off);
-            if (pos >= 0) {
-                if (!locked) recent = [];
-                recent.push([n, pos]); all.push([n, pos]);
-                lastFound = n;
-            }
-            if (recent.length >= 8) {
-                const f = fitLine(recent, spm);
-                expected = f.a + f.b * (n + 1);
-            } else {
-                expected = (pos >= 0 ? pos : expected) + Tn;
-            }
-        }
-        diagResult = { vis: diagResult.vis, modeName, mode: m, layout: L, start, points: all, syncsExpected: L.syncs };
-        if (all.length < 8) return;
-        const f = fitLine(all, spm);
-        const used = all.filter(([x, y]) => Math.abs(y - (f.a + f.b * x)) < spm);
-        const res = used.map(([x, y]) => (y - (f.a + f.b * x)) / spm);
-        const durs = [], freqs = [];
-        for (const [n, pos] of all) {
+    // Mesures tirées du décodeur ; horloge : segment le plus long
+    function measureDecoder(dec) {
+        const m = dec.mode, L = dec.L, spm = fileRx.spm, Tn = L.period * spm;
+        Object.assign(diagResult, { dec, mode: m, layout: L, start: dec.start, lines: dec.n, measured: dec.measured() });
+        const clock = dec.segs.map(s => s.clock).reduce((x, y) => y.used().length > x.used().length ? y : x);
+        const used = clock.used();
+        if (used.length < 8) return;
+        diagTrack = dec.track;                      // bande retenue pour la lecture
+        const res = used.map(([n, p]) => (p.pos - clock.pos(n)) / spm);
+        const durs = [];
+        for (const [n, p] of used) {
             if (n === 0) continue;                      // première synchro collée au stop du VIS
-            const s0 = findSyncStart(pos, m.syncMs, off);
-            if (s0 >= 0) durs.push((pos - s0) / spm);
-            freqs.push(diagTrack.mean(pos - (m.syncMs - 1) * spm, pos - 1 * spm));
+            const s0 = findSyncStart(p.pos, m.syncMs, dec.off);
+            if (s0 >= 0) durs.push((p.pos - s0) / spm);
         }
         Object.assign(diagResult, {
-            fit: f, used: used.length,
-            periodMs: f.b / spm,
-            ppm: (f.b / Tn - 1) * 1e6,
-            driftMs: (f.b - Tn) / spm * (L.syncs - 1),
+            clock,
+            periodMs: clock.b / spm,
+            ppm: (clock.b / Tn - 1) * 1e6,
+            driftMs: (clock.b - Tn) / spm * (L.syncs - 1),
             residMax: Math.max(...res.map(Math.abs)),
             residRms: Math.sqrt(res.reduce((a, r) => a + r * r, 0) / res.length),
-            syncLen: median(durs), syncFreq: median(freqs),
-            imageMs: f.b / spm * L.syncs, pxMs: m.scanMs / m.width
+            syncLen: median(durs), afc: dec.off, snr: dec.snr,
+            imageMs: clock.b / spm * L.syncs, pxMs: m.scanMs / m.width
         });
     }
     
@@ -1434,17 +1765,18 @@
         }
         if (r.mode) {
             const L = r.layout;
-            add(T.mode, r.mode.name);
+            add(T.mode, `${r.mode.name} (${T.source[r.source]})`);
             add(T.image_start, fmt(ms(r.start), 2) + ' ms');
-            add(T.syncs, `${r.points.length} / ${r.syncsExpected}`);
-            if (r.fit) {
-                add(T.syncs_used, `${r.used}`);
+            add(T.syncs, `${r.measured} / ${L.syncs}`);
+            add(T.predicted, `${r.lines - r.measured}`);
+            if (r.clock) {
+                add(T.snr, fmt(10 * Math.log10(r.snr), 1) + ' dB');
                 add(T.period, fmt(r.periodMs, 4) + ' ms', fmt(L.period, 4) + ' ms');
                 add(T.clock, fmt(r.ppm, 0) + ' ppm', '0 ppm');
                 add(T.drift, `${fmt(r.driftMs, 2)} ms (${fmt(r.driftMs / r.pxMs, 1)} ${T.pixels})`, '0 ms');
                 add(T.resid, `${fmt(r.residMax, 3)} / ${fmt(r.residRms, 3)} ms`, '0 ms');
                 add(T.sync_len, fmt(r.syncLen, 2) + ' ms', fmt(r.mode.syncMs, 3) + ' ms');
-                add(T.sync_freq, fmt(r.syncFreq, 1) + ' Hz', '1200 Hz');
+                add(T.sync_freq, fmt(1200 + r.afc, 1) + ' Hz', '1200 Hz');
                 add(T.afc, fmt(r.afc, 1) + ' Hz', '0 Hz');
                 add(T.image_len, fmt(r.imageMs / 1000, 3) + ' s', fmt(L.period * L.syncs / 1000, 3) + ' s');
             }
@@ -1470,24 +1802,26 @@
         return { c, ctx, w: c.width, h: c.height };
     }
     
-    // Écart de chaque synchro au rythme nominal depuis la première ; la pente
-    // de la droite mesurée est l'écart d'horloge
+    // Écart de chaque synchro au rythme nominal ; ligne cyan : modèle d'horloge
+    // (sa pente est l'écart d'horloge, un saut est une coupure du son). Vert :
+    // synchro mesurée ; rouge : mesure décalée (poids faible) ; orange : synchro prédite.
     function drawDrift() {
         const { ctx, w, h } = prepCanvas('driftCanvas');
         const r = diagResult;
-        if (!r || !r.points || r.points.length < 2) return;
-        const spm = diagTrack.rate / 1000, Tn = r.layout.period * spm;
-        const [n0, p0] = r.points[0];
-        const pts = r.points.map(([n, p]) => [n, (p - p0 - (n - n0) * Tn) / spm]);
-        let lo = Math.min(-1, ...pts.map(q => q[1])), hi = Math.max(1, ...pts.map(q => q[1]));
-        if (r.fit) {
-            for (const n of [0, r.syncsExpected - 1]) {
-                const d = (r.fit.a + r.fit.b * n - p0 - (n - n0) * Tn) / spm;
-                lo = Math.min(lo, d); hi = Math.max(hi, d);
-            }
+        if (!r || !r.clock) return;
+        const spm = fileRx.spm, Tn = r.layout.period * spm, dec = r.dec;
+        const p0 = dec.clockAt(0).pos(0);
+        const dev = (n, p) => (p - p0 - n * Tn) / spm;
+        const lines = [];
+        for (let n = 0; n < dec.n; n++) {
+            const clock = dec.clockAt(n), p = clock.points.get(n);
+            lines.push({ n, model: dev(n, clock.pos(n)), clock, ok: !!p && p.ok,
+                         meas: p && p.q >= clock.minQ ? dev(n, p.pos) : null });
         }
+        const all = lines.flatMap(l => l.meas === null ? [l.model] : [l.model, l.meas]);
+        let lo = Math.min(-1, ...all), hi = Math.max(1, ...all);
         const pad = (hi - lo) * 0.1; lo -= pad; hi += pad;
-        const X = n => 40 + n / Math.max(1, r.syncsExpected - 1) * (w - 50);
+        const X = n => 40 + n / Math.max(1, r.layout.syncs - 1) * (w - 50);
         const Y = v => h - 20 - (v - lo) / (hi - lo) * (h - 30);
         
         // Grille
@@ -1500,22 +1834,24 @@
         ctx.strokeStyle = '#555';
         ctx.beginPath(); ctx.moveTo(40, Y(0)); ctx.lineTo(w, Y(0)); ctx.stroke();
         
-        // Droite mesurée
-        if (r.fit) {
-            ctx.strokeStyle = '#00ffff';
-            ctx.beginPath();
-            for (const n of [0, r.syncsExpected - 1]) {
-                const d = (r.fit.a + r.fit.b * n - p0 - (n - n0) * Tn) / spm;
-                n === 0 ? ctx.moveTo(X(n), Y(d)) : ctx.lineTo(X(n), Y(d));
-            }
-            ctx.stroke();
-        }
+        // Modèle, un trait par segment
+        ctx.strokeStyle = '#00ffff';
+        ctx.beginPath();
+        lines.forEach((l, i) => {
+            if (i && lines[i - 1].clock === l.clock) ctx.lineTo(X(l.n), Y(l.model)); else ctx.moveTo(X(l.n), Y(l.model));
+        });
+        ctx.stroke();
+        
         // Synchros
-        ctx.fillStyle = '#00ff00';
-        for (const [n, d] of pts) ctx.fillRect(X(n) - 1, Y(d) - 1, 3, 3);
+        const dot = (n, v, color) => { ctx.fillStyle = color; ctx.fillRect(X(n) - 1, Y(v) - 1, 3, 3); };
+        for (const l of lines) {
+            if (l.ok) { dot(l.n, l.meas, '#00ff00'); continue; }
+            dot(l.n, l.model, '#f0a63a');
+            if (l.meas !== null) dot(l.n, l.meas, '#ff4444');
+        }
         ctx.fillStyle = '#666';
         ctx.fillText('0', X(0), h - 5);
-        ctx.fillText(String(r.syncsExpected - 1), X(r.syncsExpected - 1) - 24, h - 5);
+        ctx.fillText(String(r.layout.syncs - 1), X(r.layout.syncs - 1) - 24, h - 5);
     }
     
     // Fenêtre visible du tracé de fréquence (indices)
@@ -1560,7 +1896,7 @@
             const a = Math.floor(first + x * span / w) - diagTrack.base;
             const b = Math.max(a + 1, Math.floor(first + (x + 1) * span / w) - diagTrack.base);
             let lo = Infinity, hi = -Infinity;
-            for (let i = a; i < b && i < diagTrack.n; i++) { const f = diagTrack.f[i]; if (f < lo) lo = f; if (f > hi) hi = f; }
+            for (let i = a; i < b && i < diagTrack.n; i++) { const f = diagTrack.at(i); if (f < lo) lo = f; if (f > hi) hi = f; }
             if (lo === Infinity) break;
             ctx.moveTo(x + 0.5, Y(hi)); ctx.lineTo(x + 0.5, Y(lo) + 1);
         }
@@ -1642,68 +1978,6 @@
     // mode fichier, appliquée au fil de l'eau sur une piste de fréquence.
     // ==========================================================================
     
-    // Démodulateur FM en flux : mélange à 1900 Hz, passe-bas FIR (fenêtre de
-    // Hamming, coupure 1950 Hz), fréquence = dérivée de la phase. Retard
-    // constant de (N-1)/2 échantillons, identique pour tous les repères.
-    function StreamDemod(rate) {
-        this.rate = rate;
-        let n = Math.round(3.3 * rate / 2100) | 1;
-        const m = (n - 1) / 2;
-        const fc = 1950 / rate;
-        this.h = new Float64Array(n);
-        let sum = 0;
-        for (let i = 0; i < n; i++) {
-            const t = i - m;
-            const sinc = t === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * t) / (Math.PI * t);
-            this.h[i] = sinc * (0.54 - 0.46 * Math.cos(2 * Math.PI * i / (n - 1)));
-            sum += this.h[i];
-        }
-        for (let i = 0; i < n; i++) this.h[i] /= sum;
-        this.n = n;
-        this.bi = new Float64Array(2 * n);   // tampons doublés : lecture contiguë
-        this.bq = new Float64Array(2 * n);
-        this.pos = 0;
-        this.w = 2 * Math.PI * 1900 / rate;
-        this.cw = Math.cos(this.w); this.sw = Math.sin(this.w);
-        this.oc = 1; this.os = 0;            // oscillateur local (phaseur)
-        this.count = 0;
-        this.pi = 1; this.pq = 0;
-    }
-    
-    StreamDemod.prototype.process = function (input) {
-        const out = new Float32Array(input.length);
-        const n = this.n, h = this.h, bi = this.bi, bq = this.bq;
-        const k = this.rate / (2 * Math.PI);
-        for (let j = 0; j < input.length; j++) {
-            // Mélange x · e^(-jwt)
-            const x = input[j];
-            const p = this.pos;
-            bi[p] = bi[p + n] = x * this.oc;
-            bq[p] = bq[p + n] = -x * this.os;
-            this.pos = (p + 1) % n;
-            const c = this.oc * this.cw - this.os * this.sw;
-            this.os = this.os * this.cw + this.oc * this.sw;
-            this.oc = c;
-            if (++this.count === 4096) {        // renormalisation du phaseur
-                const g = 1 / Math.hypot(this.oc, this.os);
-                this.oc *= g; this.os *= g; this.count = 0;
-            }
-            // Filtre
-            let zi = 0, zq = 0;
-            const base = this.pos;
-            for (let t = 0; t < n; t++) { zi += h[t] * bi[base + t]; zq += h[t] * bq[base + t]; }
-            // Fréquence instantanée
-            const re = zi * this.pi + zq * this.pq;
-            const im = zq * this.pi - zi * this.pq;
-            this.pi = zi; this.pq = zq;
-            let f = 1900 + Math.atan2(im, re) * k;
-            out[j] = f < 800 ? 800 : f > 3000 ? 3000 : f;
-        }
-        return out;
-    };
-    
-    const LIVE_KEEP_SECONDS = 2;         // mémoire gardée avant chaque nouvelle image
-    
     const WORKLET_SOURCE = `
         class SstvTap extends AudioWorkletProcessor {
             constructor() { super(); this.buf = new Float32Array(2048); this.n = 0; }
@@ -1731,19 +2005,19 @@
     let liveWakeLock = null;
     
     let liveRate = 0;             // fréquence d'échantillonnage du micro
-    let liveDecim = 1;            // décimation de la piste de fréquence (~11 à 12 kHz)
-    let liveAcc = 0, liveAccN = 0;
-    let liveDemod = null;
-    let liveTrack = null;         // piste de fréquence, tampon des 5 dernières minutes
+    let liveRx = null;            // signal démodulé, tampon des 5 dernières minutes
     let liveState = 'idle';
-    const liveDopplerOffset = 0;
-    let liveFamily = 'robot';
-    let liveModeName = 'robot36';
-    let liveAnchor = 0;           // début de réception : START, effacement ou dernier VIS
+    let liveFamily = 'auto';      // 'auto' ou famille imposée
+    let liveModeName = 'robot36'; // mode affiché (provisoire tant qu'il n'est pas connu)
+    let liveSource = null;        // origine du mode : 'vis', 'sync', 'forced', ou null
+    let liveAnchor = 0;           // début de réception : START, effacement, VIS ou première synchro
+    let liveAligned = false;      // début d'image connu (VIS ou synchros)
+    let liveOff = 0;              // écart de fréquence mesuré sur le VIS
+    let liveDetectAt = 0;         // prochaine recherche du mode sur les synchros
     let liveDec = null;           // image en cours de décodage
     let liveLastDone = null;      // dernière image terminée
     let micProblem = null;        // raison d'indisponibilité du micro, ou null
-    let liveSource = null;
+    let micSource = null;
     const liveJournal = [];       // mémoire interne, jamais affichée
     let liveVisFrom = 0;
     let liveLevel = 0;            // efficace du dernier bloc
@@ -1793,14 +2067,10 @@
     // Préparation de la chaîne de décodage pour une fréquence d'échantillonnage
     function liveInit(rate) {
         liveRate = rate;
-        liveDecim = Math.max(1, Math.floor(rate / 11025));
-        liveAcc = 0; liveAccN = 0;
-        liveDemod = new StreamDemod(rate);
-        liveTrack = new FreqTrack(rate / liveDecim, Math.ceil(rate / liveDecim * (LIVE_BUFFER_SECONDS + 35)));
+        liveRx = new Receiver(rate, 11025, LIVE_BUFFER_SECONDS + 35);
         liveVisFrom = 0;
-        liveAnchor = 0;
         setLiveState('receiving');
-        liveRedecode();
+        liveRestart(0);
     }
     
     // Ouverture du micro : tous les traitements du navigateur coupés
@@ -1809,13 +2079,13 @@
         liveMediaStream = await navigator.mediaDevices.getUserMedia({
             audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
         });
-        liveSource = liveAudioContext.createMediaStreamSource(liveMediaStream);
-        liveSource.connect(liveAnalyserNode);
-        liveSource.connect(liveTapNode);
+        micSource = liveAudioContext.createMediaStreamSource(liveMediaStream);
+        micSource.connect(liveAnalyserNode);
+        micSource.connect(liveTapNode);
     }
     
     function closeMic() {
-        if (liveSource) { try { liveSource.disconnect(); } catch (e) {} liveSource = null; }
+        if (micSource) { try { micSource.disconnect(); } catch (e) {} micSource = null; }
         if (liveMediaStream) { liveMediaStream.getTracks().forEach(t => t.stop()); liveMediaStream = null; }
     }
     
@@ -1933,7 +2203,7 @@
     
     // Bloc d'échantillons reçu du micro
     function liveFeed(samples) {
-        if (liveState !== 'receiving' || !liveDemod) return;
+        if (liveState !== 'receiving' || !liveRx) return;
         let e = 0, pk = 0;
         for (let i = 0; i < samples.length; i++) {
             e += samples[i] * samples[i];
@@ -1947,27 +2217,19 @@
             liveRecord.length += samples.length;
             if (liveRecord.length >= LIVE_RECORD_MAX_SECONDS * liveRate) saveLiveRecord();
         }
-        // Démodulation, décimation, piste de fréquence
-        const fr = liveDemod.process(samples);
-        const D = liveDecim;
-        const out = new Float32Array(Math.floor((liveAccN + fr.length) / D));
-        let o = 0;
-        for (let i = 0; i < fr.length; i++) {
-            liveAcc += fr[i];
-            if (++liveAccN === D) { out[o++] = liveAcc / D; liveAcc = 0; liveAccN = 0; }
-        }
-        liveTrack.push(out);
+        liveRx.process(samples);
         
         // Tampon circulaire : 5 dernières minutes, sans toucher l'image en cours
-        const rate = liveTrack.rate;
-        if (liveTrack.n > (LIVE_BUFFER_SECONDS + 30) * rate) {
-            let from = liveTrack.len - LIVE_BUFFER_SECONDS * rate;
+        const rate = liveRx.rate;
+        if (liveRx.len - liveRx.base > (LIVE_BUFFER_SECONDS + 30) * rate) {
+            let from = liveRx.len - LIVE_BUFFER_SECONDS * rate;
             if (liveDec) from = Math.min(from, liveDec.expected - 2 * rate);
-            liveTrack.dropBefore(from);
+            liveRx.dropBefore(from);
         }
         
         if (liveState === 'receiving') {
             liveWatchVIS();
+            liveDetect(false);
             liveAdvance(false);
         }
     }
@@ -1978,31 +2240,65 @@
     // le tampon depuis ce même début avec un autre sous-mode, y compris après STOP.
     // ==========================================================================
     
-    // Un VIS reconnu fixe le mode et le début d'image
-    function liveWatchVIS() {
-        const spm = liveTrack.rate / 1000;
-        const to = liveTrack.len - Math.ceil(320 * spm);
-        if (to <= liveVisFrom) return;
-        const vis = findVIS(liveTrack, Math.max(liveVisFrom, liveTrack.base), to, liveDopplerOffset, liveLog);
-        liveVisFrom = vis ? vis.imageStart : to;
-        if (vis && VIS_TO_MODE[vis.visCode]) {
-            liveModeName = VIS_TO_MODE[vis.visCode];
-            liveFamily = SSTV_MODES[liveModeName].family;
-            liveAnchor = vis.imageStart;
-            liveRedecode();
-        }
+    // Modes recherchés : tous, ou ceux de la famille imposée
+    function liveCandidates() {
+        return BASE_MODES.filter(k => liveFamily === 'auto' || SSTV_MODES[k].family === liveFamily);
     }
     
-    // Décodage depuis le début de réception avec le sous-mode courant
+    // Mode et début d'image trouvés : décodage repris de ce début
+    function liveSetMode(modeName, start, off, source) {
+        liveModeName = modeName;
+        liveAnchor = start;
+        liveAligned = true;
+        liveOff = off;
+        liveSource = source;
+        liveRedecode();
+    }
+    
+    // Un VIS reconnu fixe le mode et le début d'image
+    function liveWatchVIS() {
+        const track = liveRx.narrow, spm = liveRx.spm;
+        const to = track.len - Math.ceil(320 * spm);
+        if (to <= liveVisFrom) return;
+        const vis = findVIS(track, Math.max(liveVisFrom, track.base), to, 0, liveLog);
+        liveVisFrom = vis ? vis.imageStart : to;
+        const name = vis && VIS_TO_MODE[vis.visCode];
+        if (name && liveCandidates().includes(name)) liveSetMode(name, vis.imageStart, vis.shift, 'vis');
+    }
+    
+    // Sans VIS : mode reconnu sur les synchros, toutes les 2 s tant qu'il est
+    // inconnu ou que l'image en cours a perdu sa synchro depuis 5 s
+    function liveDetect(now) {
+        const rx = liveRx, second = rx.rate;
+        if (!now && rx.len < liveDetectAt) return;
+        liveDetectAt = rx.len + 2 * second;
+        if (liveSource === 'forced') return;
+        let from = Math.max(liveAnchor, rx.base);
+        if (liveSource) {
+            const heard = liveDec ? liveDec.lastHeard() : from;
+            if (rx.len - heard < 5 * second + liveDec.L.period * rx.spm) return;
+            from = Math.max(from, heard);
+        }
+        if (!now) from = Math.max(from, rx.len - 60 * second);
+        if (rx.len - from < 4 * second) return;
+        const d = detectMode(rx, liveCandidates(), from, rx.len, 0);
+        if (!d) return;
+        // Même mode déjà en cours : le décodeur se recale lui-même
+        if (liveSource && d.modeName === liveModeName.replace(/nb$/, '')) return;
+        liveSetMode(d.modeName, d.start, 0, 'sync');
+    }
+    
+    // Décodage depuis le début de réception avec le mode courant
     function liveRedecode() {
         const mode = SSTV_MODES[liveModeName];
         prepareLiveCanvas(mode);
         showLiveMode();
         liveDec = null;
         liveLastDone = null;
-        if (!liveTrack) return;
-        liveDec = new ImageDecoder(liveTrack, liveModeName, Math.max(liveAnchor, liveTrack.base),
-                                   liveDopplerOffset, liveImageData.data);
+        if (!liveRx) return;
+        const aligned = liveAligned && liveAnchor >= liveRx.base, start = Math.max(liveAnchor, liveRx.base);
+        liveDec = new ImageDecoder(liveRx, liveModeName, start, liveOff, liveImageData.data,
+                                   aligned ? startClock(liveModeName, start, liveRx.spm) : null);
         // Lecture du tampon sans dessin ; seule la dernière image est dessinée
         liveDec.quiet = true;
         liveAdvance(liveState !== 'receiving', true);
@@ -2015,7 +2311,7 @@
     // Image en cours sans signal (moins de 8 synchros) après une image
     // terminée : c'est l'image terminée qui reste affichée
     function liveKeepLast() {
-        if (!liveLastDone || liveLastDone === liveDec || (liveDec && liveDec.points.length >= 8)) return false;
+        if (!liveLastDone || liveLastDone === liveDec || (liveDec && liveDec.measured() >= 8)) return false;
         liveLastDone.quiet = false;
         liveLastDone.finish();
         return true;
@@ -2024,12 +2320,10 @@
     // Avance du décodage sur les données reçues ; images enchaînées
     function liveAdvance(atEnd, quiet) {
         while (liveDec && liveDec.step(atEnd)) {
-            liveLastDone = liveDec;
+            if (!liveLastDone || liveDec.measured() >= 8) liveLastDone = liveDec;
             if (!quiet) liveDec.finish();
-            if (atEnd && liveDec.expected >= liveTrack.len) break;   // plus de données : image finie gardée
-            const locked = liveDec.n - liveDec.lastFound <= 3;
-            const nd = new ImageDecoder(liveTrack, liveModeName, liveDec.nextStart(),
-                                        liveDopplerOffset, liveImageData.data, locked);
+            if (atEnd && !liveDec.next && liveDec.expected >= liveRx.len) break;   // plus de données : image finie gardée
+            const nd = liveDec.following(liveImageData.data);
             nd.quiet = liveDec.quiet;
             liveDec = nd;
         }
@@ -2048,23 +2342,46 @@
         liveMainCtx.putImageData(liveImageData, 0, 0);
         const done = liveDec ? liveDec.rowsDone() : 0;
         document.getElementById('liveProgressFill').style.width = (done / liveDec?.mode.height * 100 || 0) + '%';
+        // Synchro : rapport signal/bruit (pointage, accord), lignes mesurées et prédites
+        const dec = liveDec && liveDec.measured() < 8 && liveState !== 'receiving' && liveLastDone || liveDec;
+        const heard = dec && dec.measured();
+        document.getElementById('liveSync').textContent = !dec ? '' : !heard ? T.sync_search
+            : T.sync_state(dec.snr > 0 ? (10 * Math.log10(dec.snr)).toFixed(0) : '--', heard, dec.n - heard);
     }
     
     function showLiveMode() {
-        document.getElementById('liveModeTitle').textContent = '🖼️ ' + SSTV_MODES[liveModeName].name;
+        document.getElementById('liveModeTitle').textContent = '🖼️ ' + SSTV_MODES[liveModeName].name +
+            (liveSource ? ` (${T.source[liveSource]})` : '');
         document.getElementById('liveFamily').value = liveFamily;
     }
     
-    function liveSetFamily(family) {
-        liveFamily = family;
-        liveModeName = FAMILIES[family][0];
+    // Réception reprise à partir de 'from', mode à reconnaître
+    function liveRestart(from) {
+        liveAnchor = from;
+        liveAligned = false;
+        liveOff = 0;
+        liveDetectAt = from;
+        liveSource = null;
         liveRedecode();
     }
     
-    // Toucher l'image : sous-mode suivant de la famille
+    // Automatique, ou famille imposée : le mode est recherché dans la famille,
+    // d'abord sur ce qui est déjà reçu
+    function liveSetFamily(family) {
+        liveFamily = family;
+        if (family !== 'auto' && SSTV_MODES[liveModeName].family !== family) liveModeName = FAMILIES[family][0];
+        liveSource = null;
+        liveRedecode();
+        if (liveRx) liveDetect(true);
+    }
+    
+    // Toucher l'image : sous-mode suivant de la famille, imposé jusqu'au
+    // prochain VIS (la variante N&B du même mode n'impose rien)
     function liveNextSubMode() {
-        const list = FAMILIES[liveFamily];
-        liveModeName = list[(list.indexOf(liveModeName) + 1) % list.length];
+        const list = FAMILIES[SSTV_MODES[liveModeName].family], base = k => k.replace(/nb$/, '');
+        const next = list[(list.indexOf(liveModeName) + 1) % list.length];
+        if (base(next) !== base(liveModeName)) liveSource = 'forced';
+        liveModeName = next;
         liveRedecode();
     }
     
@@ -2084,8 +2401,7 @@
     
     // Effacer : la réception repart de maintenant
     function clearLiveImage() {
-        if (liveTrack) liveAnchor = liveTrack.len;
-        liveRedecode();
+        liveRestart(liveRx ? liveRx.len : 0);
     }
     
     function saveLiveImage() {
