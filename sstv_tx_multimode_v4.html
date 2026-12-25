@@ -6,7 +6,7 @@
                WAV (TX), décodage d'un fichier WAV avec diagnostic (RX) ou du
                micro en direct ; modes Robot, Martin, Scottie, PD
   Auteur     : Eric PERRET
-  Version    : 5.0
+  Version    : 5.1
   Date       : 2026-12-25
   Plateforme : HTML / CSS / JavaScript, Web Audio, fichier unique, aucune librairie
   Adresses   : #tx émission, #rx réception d'un fichier, #micro réception au micro
@@ -14,6 +14,8 @@
     5.0 (2026-12-25) émetteur 4.4 et décodeur 1.13 réunis : table des modes,
                      langue, écriture WAV et téléchargement communs ; image
                      d'origine reprise à chaque changement de mode
+    5.1 (2026-12-25) deux onglets, TX et RX ; source de réception (fichier ou
+                     micro) choisie dans l'onglet RX
   Historique de l'émetteur :
     4.0 (2026-01-17) version initiale multi-mode
     4.1 (2026-10-17) VIS conforme (bit de start, 7 bits, parité paire) ;
@@ -115,7 +117,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SSTV v5.0</title>
+    <title>SSTV v5.1</title>
     <style>
         body {
             font-family: 'Consolas', 'Monaco', monospace;
@@ -346,6 +348,9 @@
         .tabs { display: flex; gap: 5px; margin-bottom: 15px; flex-wrap: wrap; }
         .tabs a { padding: 10px 25px; border: 2px solid #26343e; border-radius: 5px 5px 0 0; background: #141c22; color: #8fa1ad; font-weight: bold; text-decoration: none; }
         .tabs a[aria-current="true"] { border-color: #f0a63a; background: #18222a; color: #f0a63a; }
+        .source { display: flex; justify-content: center; gap: 10px; margin: 20px 0; }
+        .source a { padding: 10px 20px; border: 1px solid #33434e; border-radius: 6px; color: #dfe7ec; text-decoration: none; }
+        .source a[aria-current="true"] { background: #f0a63a; border-color: #f0a63a; color: #111; font-weight: bold; }
         #txCanvas { border: 1px solid #26343e; margin: 20px auto; }
         button.primary, button.primary:hover { background: #f0a63a; border-color: #f0a63a; color: #111; }
         button.primary:hover { filter: brightness(1.1); }
@@ -371,8 +376,7 @@
         
         <nav class="tabs">
             <a id="btn_tx" href="#tx" data-t="tab_tx"></a>
-            <a id="btn_rx" href="#rx" data-t="tab_file"></a>
-            <a id="btn_micro" href="#micro" data-t="tab_live"></a>
+            <a id="btn_rx" href="#rx" data-t="tab_rx"></a>
         </nav>
         
         <!-- ÉMISSION -->
@@ -406,8 +410,15 @@
         
         </div>
         
-        <!-- RÉCEPTION D'UN FICHIER -->
+        <!-- RÉCEPTION : fichier ou micro -->
         <div id="tab_rx" hidden>
+        
+        <nav class="source">
+            <a id="btn_file" href="#rx" data-t="src_file"></a>
+            <a id="btn_micro" href="#micro" data-t="src_micro"></a>
+        </nav>
+        
+        <div id="rx_file">
         
         <div class="control-group">
             <h3 data-t="h_file"></h3>
@@ -451,8 +462,7 @@
         
         </div>
         
-        <!-- RÉCEPTION AU MICRO -->
-        <div id="tab_micro" hidden>
+        <div id="rx_micro" hidden>
         
         <div class="control-group">
             <h3 data-t="h_capture"></h3>
@@ -494,6 +504,7 @@
         </div>
         
         </div>
+        </div>
     </div>
 
     <script>
@@ -504,10 +515,10 @@
     const LANG = (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en';
     const TEXT = {
         fr: {
-            title: 'SSTV v5.0',
+            title: 'SSTV v5.1',
             h1: '📡 SSTV — émission et réception',
-            subtitle: 'Version 5.0 — Robot, Martin, Scottie, PD',
-            tab_tx: '📤 TX', tab_file: '📥 RX fichier', tab_live: '🎤 RX micro',
+            subtitle: 'Version 5.1 — Robot, Martin, Scottie, PD',
+            tab_tx: '📤 TX', tab_rx: '📥 RX', src_file: '📁 Fichier WAV', src_micro: '🎤 Micro',
             tx_h_image: '1. Charger une image', tx_h_mode: '2. Mode SSTV', tx_h_encode: '3. Encoder et télécharger',
             tx_advanced: 'Options avancées',
             tx_opt_vis: 'Inclure le code VIS (détection automatique)',
@@ -553,10 +564,10 @@
             meas_a: 'A :', meas_b: 'B :', meas_d: 'Δt ='
         },
         en: {
-            title: 'SSTV v5.0',
+            title: 'SSTV v5.1',
             h1: '📡 SSTV — transmit and receive',
-            subtitle: 'Version 5.0 — Robot, Martin, Scottie, PD',
-            tab_tx: '📤 TX', tab_file: '📥 RX file', tab_live: '🎤 RX microphone',
+            subtitle: 'Version 5.1 — Robot, Martin, Scottie, PD',
+            tab_tx: '📤 TX', tab_rx: '📥 RX', src_file: '📁 WAV file', src_micro: '🎤 Microphone',
             tx_h_image: '1. Load an image', tx_h_mode: '2. SSTV mode', tx_h_encode: '3. Encode and download',
             tx_advanced: 'Advanced options',
             tx_opt_vis: 'Include the VIS code (automatic detection)',
@@ -2070,20 +2081,22 @@
     }
     
     // ==========================================================================
-    // ONGLETS : émission, réception d'un fichier, réception au micro.
+    // ONGLETS : TX, et RX avec sa source (fichier ou micro).
     // L'adresse les désigne : #tx, #rx (fichier), #micro
     // ==========================================================================
     
-    const TABS = ['tx', 'rx', 'micro'];
-    
     function showTab() {
-        const hash = location.hash.slice(1), tab = TABS.includes(hash) ? hash : 'tx';
-        for (const t of TABS) {
-            document.getElementById('tab_' + t).hidden = t !== tab;
-            document.getElementById('btn_' + t).setAttribute('aria-current', t === tab);
-        }
+        const hash = location.hash, micro = hash === '#micro', rx = micro || hash === '#rx';
+        const show = (panel, button, on) => {
+            document.getElementById(panel).hidden = !on;
+            document.getElementById(button).setAttribute('aria-current', on);
+        };
+        show('tab_tx', 'btn_tx', !rx);
+        show('tab_rx', 'btn_rx', rx);
+        show('rx_file', 'btn_file', !micro);
+        show('rx_micro', 'btn_micro', micro);
         // Tracés dessinés à la largeur de l'onglet, connue une fois visible
-        if (tab === 'rx' && diagTrack) { drawDrift(); drawFreq(); }
+        if (rx && !micro && diagTrack) { drawDrift(); drawFreq(); }
     }
     
     window.addEventListener('hashchange', showTab);
