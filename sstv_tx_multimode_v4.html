@@ -6,7 +6,7 @@
                WAV (TX), décodage du micro en direct ou d'un WAV rejoué comme
                au micro (RX) ; modes Robot, Martin, Scottie, PD
   Auteur     : Eric PERRET
-  Version    : 8.3
+  Version    : 8.4
   Date       : 2026-12-25
   Plateforme : HTML / CSS / JavaScript, Web Audio, fichier unique, aucune librairie
   Adresses   : #tx émission, #rx réception
@@ -58,6 +58,9 @@
                      l'autre après, au lieu de deux avant
     8.3 (2026-12-25) « Émettre » : signal joué directement au haut-parleur ;
                      une réception en cours s'arrête pendant l'émission
+    8.4 (2026-12-25) Robot36 : le bruit blanc de fin clôt l'image ; elle est
+                     corrigée avec les deux mesures de la pièce, la meilleure
+                     version reste affichée et l'écoute continue
   Historique de l'émetteur :
     4.0 (2026-01-17) version initiale multi-mode
     4.1 (2026-10-17) VIS conforme (bit de start, 7 bits, parité paire) ;
@@ -159,7 +162,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SSTV v8.3</title>
+    <title>SSTV v8.4</title>
     <style>
         body {
             font-family: 'Consolas', 'Monaco', monospace;
@@ -482,9 +485,9 @@
     const LANG = (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en';
     const TEXT = {
         fr: {
-            title: 'SSTV v8.3',
+            title: 'SSTV v8.4',
             h1: '📡 SSTV — émission et réception',
-            subtitle: 'Version 8.3 — Robot, Martin, Scottie, PD',
+            subtitle: 'Version 8.4 — Robot, Martin, Scottie, PD',
             tab_tx: '📤 TX', tab_rx: '📥 RX',
             tx_h_image: '1. Charger une image', tx_h_mode: '2. Mode SSTV', tx_h_encode: '3. Encoder et télécharger',
             tx_encode: '🎵 Encoder en SSTV', tx_play: '▶ Émettre', tx_stop: (t, d) => `■ Arrêter (${t} / ${d} s)`,
@@ -521,14 +524,15 @@
             find_lines: n => `Analyse des lignes, ${n} cœurs`,
             find_run: (n, k, s, db, ok) => `Recherche sur ${n} cœurs : ${k} essais, ${s} s, meilleur résidu ${db} dB${ok ? ' ✓' : ''}`,
             find_ok: db => `Pièce retrouvée dans l\'enregistrement, résidu ${db} dB`, find_none: 'Pièce non retrouvée (Robot36 seulement)',
+            closed_better: (a, b) => `Image améliorée : S/B ${a} → ${b} dB`, closed_kept: a => `Image gardée : S/B ${a} dB`,
             agc: 'CAG', no_agc: 'sans CAG', noise_reduction: 'réduction de bruit', echo_cancel: 'annulation d\'écho',
             sync_search: 'Synchro : recherche',
             sync_state: (snr, m, n) => `Synchro : S/B ${snr} dB, ${m} lignes mesurées sur ${n}`,
         },
         en: {
-            title: 'SSTV v8.3',
+            title: 'SSTV v8.4',
             h1: '📡 SSTV — transmit and receive',
-            subtitle: 'Version 8.3 — Robot, Martin, Scottie, PD',
+            subtitle: 'Version 8.4 — Robot, Martin, Scottie, PD',
             tab_tx: '📤 TX', tab_rx: '📥 RX',
             tx_h_image: '1. Load an image', tx_h_mode: '2. SSTV mode', tx_h_encode: '3. Encode and download',
             tx_encode: '🎵 Encode to SSTV', tx_play: '▶ Transmit', tx_stop: (t, d) => `■ Stop (${t} / ${d} s)`,
@@ -565,6 +569,7 @@
             find_lines: n => `Analysing lines, ${n} cores`,
             find_run: (n, k, s, db, ok) => `Searching on ${n} cores: ${k} tries, ${s} s, best residue ${db} dB${ok ? ' ✓' : ''}`,
             find_ok: db => `Room found in the recording, residue ${db} dB`, find_none: 'Room not found (Robot36 only)',
+            closed_better: (a, b) => `Image improved: S/N ${a} → ${b} dB`, closed_kept: a => `Image kept: S/N ${a} dB`,
             agc: 'AGC', no_agc: 'no AGC', noise_reduction: 'noise reduction', echo_cancel: 'echo cancellation',
             sync_search: 'Sync: searching',
             sync_state: (snr, m, n) => `Sync: S/N ${snr} dB, ${m} lines measured out of ${n}`,
@@ -1267,6 +1272,7 @@
         this.wr = filter.wr; this.wi = filter.wi;
         this.L = filter.wr.length;
         this.error = filter.error;
+        this.delay = filter.D || 0;              // retard du signal corrigé
         this.room = filter.room;
         this.ppm = filter.ppm;
         this.bi = new Float64Array(2 * this.L);
@@ -1282,7 +1288,7 @@
     
     // 'quiet' : remplissage du filtre, sans sortie
     RoomReceiver.prototype.process = function (re, im, quiet) {
-        const { L, wr, wi, bi, bq } = this, k = this.rate / (2 * Math.PI);
+        const { L, wr, wi, bi, bq } = this;
         for (let j = 0; j < re.length; j++) {
             const p = this.pos = (this.pos + L - 1) % L;      // le plus récent en tête
             bi[p] = bi[p + L] = re[j];
@@ -1293,11 +1299,16 @@
                 r += wr[l] * bi[b] - wi[l] * bq[b];
                 m += wr[l] * bq[b] + wi[l] * bi[b];
             }
-            const f = ROOM_CENTER + Math.atan2(m * this.pi - r * this.pq, r * this.pi + m * this.pq) * k;
-            this.pi = r; this.pq = m;
-            this.narrow.push(Math.max(800, Math.min(3000, f)));
-            this.sync.push(r, m);
+            this.push(r, m);
         }
+    };
+    
+    // Échantillon corrigé : fréquence instantanée et piste de synchro
+    RoomReceiver.prototype.push = function (r, m) {
+        const f = ROOM_CENTER + Math.atan2(m * this.pi - r * this.pq, r * this.pi + m * this.pq) * this.rate / (2 * Math.PI);
+        this.pi = r; this.pq = m;
+        this.narrow.push(Math.max(800, Math.min(3000, f)));
+        this.sync.push(r, m);
     };
     
     // Écoute des signaux de mesure. onReady(récepteur corrigé) à chaque pièce apprise.
@@ -1311,7 +1322,8 @@
         this.pending = null;                      // mesure reconnue, en cours de réception
         this.busy = false;
         this.output = null;
-        this.all = { re: [], im: [] };            // réception entière, pour la recherche après STOP
+        this.all = { re: [], im: [], base: 0 };   // réception entière, pour la recherche après STOP
+        this.rooms = [];                          // mesures reçues : { at, filter }, filter null sans écho
         // Reconnaissance sur les deux premières secondes de chaque signal, en 8
         // parties : tolère l'écart d'horloge
         const fs = this.bb.rate;
@@ -1341,8 +1353,8 @@
             this.re.push(re[i]); this.im.push(im[i]);
             this.all.re.push(re[i]); this.all.im.push(im[i]);
         }
-        const extra = this.all.re.length - this.seconds * this.bb.rate;
-        if (extra > 10 * this.bb.rate) { this.all.re.splice(0, extra); this.all.im.splice(0, extra); }
+        const extra = Math.floor(this.all.re.length - this.seconds * this.bb.rate);
+        if (extra > 10 * this.bb.rate) { this.all.re.splice(0, extra); this.all.im.splice(0, extra); this.all.base += extra; }
         if (this.output) this.output.process(re, im);
         const hop = 8192 - this.head - 16;
         while (!this.busy) {
@@ -1391,10 +1403,27 @@
         return { ...best, at: from + best.k, N: Math.floor(best.tones.length / 1000 * this.bb.rate) };
     };
     
+    // STOP pendant une mesure : apprise sur ce qui en a été reçu
+    RoomListener.prototype.finish = function () {
+        if (this.busy) return;
+        // Fin plus courte que la fenêtre de recherche : complétée par du silence
+        const length = this.re.length, end = this.base + length;
+        while (!this.pending && this.next < end - 2.4 * this.bb.rate) {
+            while (this.base + this.re.length < this.next + 8192) { this.re.push(0); this.im.push(0); }
+            this.pending = this.search(this.next);
+            this.next += 8192 - this.head - 16;
+        }
+        this.re.length = this.im.length = length;
+        if (!this.pending) return;
+        const heard = Math.min(this.pending.N, this.base + this.re.length - this.pending.at);
+        if (heard >= 2.4 * this.bb.rate) this.learn({ ...this.pending, N: heard });
+        this.pending = null;
+    };
+    
     RoomListener.prototype.learn = function ({ at, N, tones, level }, wait) {
         const fs = this.bb.rate, lead = Math.round(0.05 * fs), size = lead + N;
         // Rien après la mesure : le VIS, inconnu ici, fausserait l'apprentissage
-        if (level > ROOM_DIRECT) { this.onReady(null); return; }
+        if (level > ROOM_DIRECT) { this.rooms.push({ at, filter: null }); this.onReady(null, this); return; }
         const xr = new Float64Array(size), xi = new Float64Array(size), o = at - lead - this.base;
         for (let i = 0; i < size; i++) { xr[i] = this.re[o + i] || 0; xi[i] = this.im[o + i] || 0; }
         const job = { xr, xi, lead, N, tones, fs, filterLength: Math.round(ROOM_FILTER_MS / 1000 * fs), responseLength: Math.round(ROOM_RESPONSE_MS / 1000 * fs) };
@@ -1405,7 +1434,8 @@
             const rx = new RoomReceiver(filter, fs, this.seconds, from / fs * 1000);
             rx.process(this.re.slice(Math.max(0, cut - L), cut), this.im.slice(Math.max(0, cut - L), cut), true);
             rx.process(this.re.slice(cut), this.im.slice(cut));
-            if (this.onReady(rx) !== false) this.output = rx;
+            this.rooms.push({ at, filter });
+            if (this.onReady(rx, this) !== false) this.output = rx;
         };
         this.busy = true;
         if (wait) { done(learnRoom(job)); return; }
@@ -1421,6 +1451,95 @@
         } catch (err) {
             done(learnRoom(job));
         }
+    };
+    
+    // ==========================================================================
+    // ROBOT36 ENTRE DEUX MESURES : bruit blanc, VIS, image, bruit blanc. Le début
+    // d'image se déduit de la position du bruit de fin. L'image est corrigée par
+    // les deux filtres, en passant de l'un à l'autre du haut vers le bas : la pièce
+    // peut changer entre-temps. Sans le premier bruit, le second suffit.
+    // ==========================================================================
+    
+    const CLOSE_IMAGE_MS = 36000;
+    const CLOSE_GAP_MS = 5000 + 910 + CLOSE_IMAGE_MS;     // d'un bruit à l'autre : bruit, VIS, image
+    
+    // Signal filtré, par blocs (transformée de Fourier) : même longueur que x
+    function roomFilter({ wr, wi }, xr, xi) {
+        const P = 8192, L = wr.length, hop = P - L + 1, n = xr.length;
+        const Wr = new Float64Array(P), Wi = new Float64Array(P), re = new Float64Array(n), im = new Float64Array(n);
+        Wr.set(wr); Wi.set(wi);
+        fft(Wr, Wi);
+        for (let o = 0; o < n; o += hop) {
+            const br = new Float64Array(P), bi = new Float64Array(P);
+            for (let i = Math.max(0, L - 1 - o); i < P && o + i - L + 1 < n; i++) { br[i] = xr[o + i - L + 1]; bi[i] = xi[o + i - L + 1]; }
+            fft(br, bi);
+            for (let k = 0; k < P; k++) {         // conjugué, pour une transformée directe
+                const a = br[k] * Wr[k] - bi[k] * Wi[k];
+                bi[k] = -(br[k] * Wi[k] + bi[k] * Wr[k]); br[k] = a;
+            }
+            fft(br, bi);
+            for (let i = 0; i < hop && o + i < n; i++) { re[o + i] = br[L - 1 + i] / P; im[o + i] = -bi[L - 1 + i] / P; }
+        }
+        return { re, im };
+    }
+    
+    // b mis à l'heure et en phase avec a (mêmes sons, corrigés par deux filtres),
+    // d'après les 10 secondes du milieu
+    function roomAlign(a, b, fs) {
+        let P = 1;
+        const size = Math.min(a.re.length, Math.round(10 * fs)), o = (a.re.length - size) >> 1;
+        while (P < 2 * size) P <<= 1;
+        const spectrum = x => {
+            const X = { re: new Float64Array(P), im: new Float64Array(P) };
+            X.re.set(x.re.subarray(o, o + size)); X.im.set(x.im.subarray(o, o + size));
+            fft(X.re, X.im);
+            return X;
+        };
+        const A = spectrum(a), B = spectrum(b), span = Math.round(0.2 * fs), half = 8, L = 2 * half + 1;
+        const c = crossCorrelation(B, A, -span, 2 * span + 1);
+        let top = 0;
+        for (let i = 1; i < c.re.length; i++) if (Math.hypot(c.re[i], c.im[i]) > Math.hypot(c.re[top], c.im[top])) top = i;
+        const lag = top - span - half, w = solveToeplitz(crossCorrelation(B, B, 0, L), crossCorrelation(B, A, lag, L), 0.003, 60);
+        const re = new Float64Array(a.re.length), im = new Float64Array(a.re.length);
+        for (let i = 0; i < re.length; i++) for (let l = 0; l < L; l++) {
+            const j = i - lag - l;
+            if (j < 0 || j >= re.length) continue;
+            re[i] += w.re[l] * b.re[j] - w.im[l] * b.im[j];
+            im[i] += w.re[l] * b.im[j] + w.im[l] * b.re[j];
+        }
+        return { re, im };
+    }
+    
+    // Image Robot36 qui précède la dernière mesure, corrigée : { rx, start }, ou null
+    RoomListener.prototype.closing = function () {
+        const last = this.rooms[this.rooms.length - 1], fs = this.bb.rate, ms = fs / 1000, { re, im, base } = this.all;
+        if (!last.filter || last.at - base < 4 * fs) return null;
+        const before = this.rooms.find(r => r.filter && Math.abs((last.at - r.at) / ms - CLOSE_GAP_MS) < 100);
+        // À partir d'une seconde avant l'image ; silence là où rien n'a été reçu
+        const scale = 1 / (1 + last.filter.ppm * 1e-6), image = last.at - CLOSE_IMAGE_MS * ms * scale;
+        const L = last.filter.wr.length, from = Math.floor(image - fs) - L, n = last.at - from;
+        const xr = new Float64Array(n), xi = new Float64Array(n);
+        for (let i = Math.max(0, base - from); i < n; i++) { xr[i] = re[from + i - base] || 0; xi[i] = im[from + i - base] || 0; }
+        const y = roomFilter(last.filter, xr, xi);
+        if (before) {
+            const b = roomAlign(y, roomFilter(before.filter, xr, xi), fs), top = image - from;
+            for (let i = 0; i < n; i++) {
+                const g = Math.max(0, Math.min(1, (i - top) / (last.at - image)));
+                y.re[i] = g * y.re[i] + (1 - g) * b.re[i];
+                y.im[i] = g * y.im[i] + (1 - g) * b.im[i];
+            }
+        }
+        const rx = new RoomReceiver(last.filter, fs, n / fs + 1, (from + L) / ms);
+        for (let i = L; i < n; i++) rx.push(y.re[i], y.im[i]);
+        for (let i = 0; i < fs / 10; i++) rx.push(0, 0);
+        // Synchros à la place attendue ; une sur deux seulement : c'est un Robot72
+        const start = image - from - L + rx.delay, { a, b } = startClock('robot36', start, rx.spm);
+        const clock = new LineClock(rx, SSTV_MODES.robot36, a, b * scale, 0);
+        for (let k = 0; k < 240; k++) clock.measure(k, 4);
+        clock.fit();
+        const heard = clock.used().map(([k]) => k);
+        if (heard.length < 24 || (!before && heard.length < 0.6 * (240 - Math.min(...heard)))) return null;
+        return { rx, start: Math.round(start) };
     };
     
     // ==========================================================================
@@ -3050,6 +3169,7 @@
     let liveDetectAt = 0;         // prochaine recherche du mode sur les synchros
     let liveDec = null;           // image en cours de décodage
     let liveLastDone = null;      // dernière image terminée
+    let liveHeld = null;          // image close par son bruit de fin, affichée jusqu'à la suivante
     let micHeardAt = 0;           // dernier bloc reçu du micro
     let micSoundAt = 0;           // dernier bloc non nul
     let micSource = null;
@@ -3183,13 +3303,76 @@
         });
     }
     
+    // Bruit de fin d'un Robot36 : image décodée telle que reçue, puis corrigée ; la
+    // meilleure reste affichée. false : la mesure ne suit pas une image Robot36
+    function liveClose(next) {
+        const known = liveSource === 'vis' || liveSource === 'forced';
+        if (!liveCandidates().includes('robot36') || (known && baseMode(liveModeName) !== 'robot36')) return false;
+        const last = liveRoom.rooms[liveRoom.rooms.length - 1], image = last.at / liveRoom.bb.rate * 1000 - CLOSE_IMAGE_MS;
+        // Début d'image déjà connu (VIS), sinon déduit du bruit de fin
+        const place = liveRx === liveRaw ? -4 : liveRx.delay / liveRx.spm;
+        const followed = liveAligned && Math.abs(liveRx.originMs + liveAnchor / liveRx.spm - image) < 400;
+        const found = liveRoom.closing();
+        if (!found && !followed) return false;
+        const name = baseMode(liveModeName) === 'robot36' ? liveModeName : 'robot36';
+        const decode = (rx, start, off) => {
+            const dec = new ImageDecoder(rx, name, start, off, null, startClock(name, start, rx.spm));
+            dec.quiet = true;
+            dec.step(true);
+            dec.finish();
+            return dec;
+        };
+        const as = followed ? decode(liveRx, liveAnchor, liveOff) : decode(liveRx, (image + place - liveRx.originMs) * liveRx.spm, 0);
+        const better = found && decode(found.rx, found.start, 0), worth = d => d.snr * d.measured();
+        const improved = !!better && worth(better) > worth(as), dec = improved ? better : as, dB = d => (10 * Math.log10(Math.max(0.1, d.snr))).toFixed(0);
+        stopRoomSearch();
+        if (liveState === 'receiving') {          // écoute de la suite, derrière l'image affichée
+            if (next) { liveRoom.output = next; liveRx = next; }
+            const from = next ? 0 : liveRx.len;
+            liveVisFrom = liveAnchor = liveDetectAt = from;
+            liveOff = 0;
+            liveAligned = false;
+            livePrevious = liveSource = null;
+            liveModeName = name;
+            liveRain(null);
+        }
+        liveHeld = { dec, off: dec === as && followed ? as.off : 0 };
+        liveRoomText = improved ? T.closed_better(dB(as), dB(better)) : T.closed_kept(dB(as));
+        showRoom('liveRoomSheet', dec.rx);
+        if (liveState !== 'receiving') liveRelease();
+        liveShow();
+        return true;
+    }
+    
+    // STOP : l'image close redevient l'image courante (N&B, sauvegarde, recherche)
+    function liveRelease() {
+        const { dec, off } = liveHeld;
+        liveHeld = null;
+        liveRx = dec.rx;
+        liveModeName = dec.modeName;
+        liveAnchor = dec.start;
+        liveAligned = true;
+        livePrevious = null;
+        liveOff = off;
+        liveSource = 'sync';
+        liveDec = dec;
+        liveLastDone = null;
+        prepareLiveCanvas(dec.mode);
+        liveImageData.data.set(dec.image);
+        dec.image = liveImageData.data;
+        showLiveMode();
+    }
+    
     // Pièce apprise : la réception continue sur le signal corrigé, à partir de la
     // fin de la mesure ; null : son direct, rien à corriger
-    function liveCorrected(rx) {
+    function liveCorrected(rx, room) {
+        if (room !== liveRoom) return;
+        if (liveClose(rx)) return;
         if (liveState !== 'receiving') return;
         // Bruit blanc de fin : l'image reçue est gardée
         const L = modeLayout(SSTV_MODES[liveModeName]), start = liveRx.originMs + liveAnchor / liveRx.spm;
-        if (rx && liveAligned && rx.originMs - start < L.period * L.syncs + 8000) return false;
+        const after = rx ? rx.originMs - start : 0;      // négatif : bruit de début, calcul fini après le VIS
+        if (liveAligned && after > L.period * L.syncs / 2 && after < L.period * L.syncs + 8000) return false;
         liveRoomText = rx ? T.room_ok((10 * Math.log10(rx.error)).toFixed(0)) : T.room_none;
         showRoom('liveRoomSheet', rx);
         if (!rx) return;
@@ -3381,7 +3564,8 @@
         if (liveWakeLock) { liveWakeLock.release(); liveWakeLock = null; }
         setLiveState('idle');
         if (received) {
-            livePlace();
+            if (liveHeld) { liveRelease(); liveShow(); } else livePlace();
+            liveRoom.finish();
             document.getElementById('liveFindBtn').disabled = liveRoom.all.re.length < 6 * liveRoom.bb.rate;
         }
         if (liveRecord) saveLiveRecord();
@@ -3500,6 +3684,7 @@
     
     // Défilement dans le mode courant à partir de maintenant
     function liveRain(clock) {
+        if (liveHeld) { liveHeld = null; liveDec = null; liveRoomText = ''; }   // l'image suivante part du haut
         const mode = SSTV_MODES[liveModeName], canvas = document.getElementById('liveCanvas');
         const old = liveDec instanceof RainDecoder ? liveDec : null;
         let row = 0;
@@ -3611,8 +3796,23 @@
         return true;
     }
     
+    // Image close : elle reste à l'écran, le défilement continue sans être montré
+    function liveImageShown(dec) {
+        const data = liveMainCtx.createImageData(dec.mode.width, dec.mode.height);
+        data.data.set(dec.image);
+        liveMainCtx.putImageData(data, 0, 0);
+        document.getElementById('liveProgressFill').style.width = '100%';
+        document.getElementById('liveEcho').textContent = '';
+        document.getElementById('liveRoomState').textContent = liveRoomText;
+        document.getElementById('liveSync').textContent = T.sync_state((10 * Math.log10(Math.max(0.1, dec.snr))).toFixed(0), dec.measured(), dec.window());
+    }
+    
     function liveShow() {
         if (!liveMainCtx) return;
+        if (liveHeld) {
+            liveImageShown(liveHeld.dec);
+            return;
+        }
         liveMainCtx.putImageData(liveImageData, 0, 0);
         const done = liveDec ? liveDec.rowsDone() : 0;
         document.getElementById('liveProgressFill').style.width = (done / liveDec?.mode.height * 100 || 0) + '%';
@@ -3671,6 +3871,7 @@
         const list = FAMILIES[SSTV_MODES[liveModeName].family], old = baseMode(liveModeName);
         liveModeName = list[(list.indexOf(liveModeName) + 1) % list.length];
         const same = baseMode(liveModeName) === old;
+        if (same && liveHeld) RainDecoder.prototype.setVariant.call(liveHeld.dec, liveModeName);
         if (!same) liveSource = 'forced';
         if (liveState !== 'receiving') liveRedecode();
         else if (same) { liveDec.setVariant(liveModeName); showLiveMode(); liveShow(); }
