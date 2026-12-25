@@ -6,7 +6,7 @@
                WAV (TX), décodage d'un fichier WAV avec diagnostic (RX) ou du
                micro en direct ; modes Robot, Martin, Scottie, PD
   Auteur     : Eric PERRET
-  Version    : 5.3
+  Version    : 6.1
   Date       : 2026-12-25
   Plateforme : HTML / CSS / JavaScript, Web Audio, fichier unique, aucune librairie
   Adresses   : #tx émission, #rx réception d'un fichier, #micro réception au micro
@@ -29,6 +29,15 @@
                      réverbération mieux tolérée ; affichage en défilement :
                      lignes de haut en bas puis retour en haut, en boucle, sans
                      relecture ; image posée en haut seulement après STOP
+    5.4 (2026-12-25) d'après deux captures réelles (RAW et CAG) : recherche du
+                     mode calculée au fil de l'eau et tampon audio agrandi
+                     (tranches de son perdues sur téléphone) ; Robot36 n'est
+                     plus pris pour Robot72 ; écho de la pièce signalé
+    6.0 (2026-12-25) correction d'écho : en option, 2 s de signal connu émises
+                     avant le VIS ; le récepteur (micro et fichier) apprend la
+                     pièce sur ce signal et corrige toute la suite
+    6.1 (2026-12-25) onglet micro : relecture d'un WAV enregistré comme s'il
+                     arrivait par le micro, en temps réel ou huit fois plus vite
   Historique de l'émetteur :
     4.0 (2026-01-17) version initiale multi-mode
     4.1 (2026-10-17) VIS conforme (bit de start, 7 bits, parité paire) ;
@@ -130,7 +139,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SSTV v5.3</title>
+    <title>SSTV v6.1</title>
     <style>
         body {
             font-family: 'Consolas', 'Monaco', monospace;
@@ -407,6 +416,7 @@
             <span data-t="mode_label"></span>
             <select id="txMode"></select>
             <div id="txModeInfo" class="mode-info"></div>
+            <label class="option"><input type="checkbox" id="txRoom"> <span data-t="tx_opt_room"></span></label>
             <button id="txAdvancedToggle" class="advanced-toggle"></button>
             <div id="txAdvanced" class="advanced-options">
                 <label class="option"><input type="checkbox" id="txVIS" checked> <span data-t="tx_opt_vis"></span></label>
@@ -483,6 +493,11 @@
                 <button id="startLiveBtn" style="padding:15px 30px;font-size:16px;">▶ START</button>
                 <button id="stopLiveBtn" disabled style="padding:15px 30px;font-size:16px;border-color:#f85149;color:#f85149;">■ STOP</button>
             </div>
+            <div style="display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap;">
+                <button id="replayBtn" data-t="replay"></button>
+                <select id="replaySpeed" style="min-width:0;"><option value="1">×1</option><option value="8">×8</option></select>
+                <input type="file" id="replayInput" accept=".wav,audio/wav" hidden>
+            </div>
             <div class="source" role="group">
                 <button id="micRaw" class="toggle-btn">RAW</button>
                 <button id="micAgc" class="toggle-btn" data-t="agc"></button>
@@ -505,6 +520,8 @@
             <div class="level-scale"><span>-90</span><span>-60</span><span>-40</span><span>-20</span><span>0 dBFS</span></div>
             <div id="levelText" style="font-size:13px;text-align:center;margin:4px 0 0;">-- dBFS</div>
             <div id="liveSync" style="font-size:13px;text-align:center;margin:4px 0 0;min-height:1.4em;"></div>
+            <div id="liveRoomState" style="font-size:14px;text-align:center;margin:4px 0 0;color:#5cc8d6;"></div>
+            <div id="liveEcho" class="warn" style="font-size:14px;text-align:center;margin:4px 0 0;"></div>
         </div>
         
         <div class="control-group">
@@ -532,14 +549,15 @@
     const LANG = (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en';
     const TEXT = {
         fr: {
-            title: 'SSTV v5.3',
+            title: 'SSTV v6.1',
             h1: '📡 SSTV — émission et réception',
-            subtitle: 'Version 5.3 — Robot, Martin, Scottie, PD',
+            subtitle: 'Version 6.1 — Robot, Martin, Scottie, PD',
             tab_tx: '📤 TX', tab_rx: '📥 RX', src_file: '📁 Fichier WAV', src_micro: '🎤 Micro',
             tx_h_image: '1. Charger une image', tx_h_mode: '2. Mode SSTV', tx_h_encode: '3. Encoder et télécharger',
             tx_advanced: 'Options avancées',
             tx_opt_vis: 'Inclure le code VIS (détection automatique)',
             tx_opt_cal: 'Mire de calibration (1 s à 1900 Hz)',
+            tx_opt_room: 'Mesure de la pièce : 2 s de signal connu avant l\'image, pour la correction d\'écho du RX',
             tx_encode: '🎵 Encoder en SSTV',
             tx_mode_info: (w, h, c, t) => `Résolution : ${w}×${h} | Couleur : ${c} | Durée : ~${t} s`,
             tx_loaded: (w, h, mw, mh) => `Image chargée : ${w}×${h} → ${mw}×${mh}`,
@@ -570,6 +588,9 @@
             mic_nodata: 'Micro ouvert, mais aucun son ne parvient à la page',
             mic_silent: name => `Micro silencieux ou coupé : ${name}`,
             mic_on: (name, rate, state) => `Micro actif : ${name}, ${rate} Hz, ${state}`,
+            echo: 'Signal propre mais synchros brouillées : écho de la pièce. Émettre avec l\'option « Mesure de la pièce ».',
+            room_ok: db => `Pièce mesurée : écho corrigé (reste ${db} dB)`, room_none: 'Pièce mesurée : pas d\'écho à corriger', room: 'Correction d\'écho, reste',
+            replay: '📂 WAV comme au micro', replaying: (name, t, d) => `Relecture : ${name}, ${t} / ${d} s`,
             agc: 'CAG', noise_reduction: 'réduction de bruit', echo_cancel: 'annulation d\'écho',
             sync_search: 'Synchro : recherche',
             sync_state: (snr, m, n) => `Synchro : S/B ${snr} dB, ${m} lignes mesurées sur ${n}`,
@@ -590,14 +611,15 @@
             meas_a: 'A :', meas_b: 'B :', meas_d: 'Δt ='
         },
         en: {
-            title: 'SSTV v5.3',
+            title: 'SSTV v6.1',
             h1: '📡 SSTV — transmit and receive',
-            subtitle: 'Version 5.3 — Robot, Martin, Scottie, PD',
+            subtitle: 'Version 6.1 — Robot, Martin, Scottie, PD',
             tab_tx: '📤 TX', tab_rx: '📥 RX', src_file: '📁 WAV file', src_micro: '🎤 Microphone',
             tx_h_image: '1. Load an image', tx_h_mode: '2. SSTV mode', tx_h_encode: '3. Encode and download',
             tx_advanced: 'Advanced options',
             tx_opt_vis: 'Include the VIS code (automatic detection)',
             tx_opt_cal: 'Calibration tone (1 s at 1900 Hz)',
+            tx_opt_room: 'Room measurement: 2 s of known signal before the image, for the RX echo correction',
             tx_encode: '🎵 Encode to SSTV',
             tx_mode_info: (w, h, c, t) => `Resolution: ${w}×${h} | Colour: ${c} | Duration: ~${t} s`,
             tx_loaded: (w, h, mw, mh) => `Image loaded: ${w}×${h} → ${mw}×${mh}`,
@@ -628,6 +650,9 @@
             mic_nodata: 'Microphone open, but no sound reaches the page',
             mic_silent: name => `Microphone silent or muted: ${name}`,
             mic_on: (name, rate, state) => `Microphone active: ${name}, ${rate} Hz, ${state}`,
+            echo: 'Clean signal but blurred sync: room echo. Transmit with the "Room measurement" option.',
+            room_ok: db => `Room measured: echo corrected (${db} dB left)`, room_none: 'Room measured: no echo to correct', room: 'Echo correction, residue',
+            replay: '📂 WAV as microphone', replaying: (name, t, d) => `Replay: ${name}, ${t} / ${d} s`,
             agc: 'AGC', noise_reduction: 'noise reduction', echo_cancel: 'echo cancellation',
             sync_search: 'Sync: searching',
             sync_state: (snr, m, n) => `Sync: S/N ${snr} dB, ${m} lines measured out of ${n}`,
@@ -794,7 +819,11 @@
         const reader = new FileReader();
         reader.onload = function(e) {
             try {
-                parseWAV(e.target.result);
+                const wav = parseWAV(e.target.result);
+                audioData = wav.samples;
+                sampleRate = wav.rate;
+                wavFormat = wav.format;
+                fileRx = null;
                 const info = document.getElementById('fileInfo');
                 info.style.display = 'block';
                 info.textContent = T.file_info(sampleRate, wavFormat.channels, wavFormat.bits, (audioData.length / sampleRate).toFixed(2));
@@ -833,17 +862,14 @@
                     blockAlign: view.getUint16(body + 12, true),
                     bits: view.getUint16(body + 14, true)
                 };
-                sampleRate = fmt.rate;
-                wavFormat = fmt;
-                log(`Format: ${fmt.format === 3 ? 'float' : 'PCM'} ${fmt.bits}-bit, ${fmt.channels} voie(s), ${sampleRate} Hz`);
+                log(`Format: ${fmt.format === 3 ? 'float' : 'PCM'} ${fmt.bits}-bit, ${fmt.channels} voie(s), ${fmt.rate} Hz`);
             }
             
             if (chunkId === 'data') {
                 if (!fmt) throw new Error('Invalid WAV: data before fmt');
                 const bytes = Math.min(chunkSize, arrayBuffer.byteLength - body);
                 const frames = Math.floor(bytes / fmt.blockAlign);
-                audioData = new Float32Array(frames);
-                fileRx = null;
+                const samples = new Float32Array(frames);
                 
                 // Voie 1 uniquement
                 for (let i = 0; i < frames; i++) {
@@ -855,11 +881,11 @@
                     else if (fmt.bits === 24) v = (view.getUint8(p) | (view.getUint8(p+1) << 8) | (view.getInt8(p+2) << 16)) / 8388608;
                     else if (fmt.bits === 32) v = view.getInt32(p, true) / 2147483648;
                     else throw new Error(`Unsupported WAV: ${fmt.bits}-bit`);
-                    audioData[i] = v;
+                    samples[i] = v;
                 }
                 
                 log(`Data loaded: ${frames.toLocaleString()} samples`);
-                return;
+                return { samples, rate: fmt.rate, format: fmt };
             }
             
             offset = body + chunkSize + (chunkSize & 1);
@@ -1007,7 +1033,7 @@
     const DEMOD_WIDE = [2200, 1700, 121];
     const DEMOD_NARROW = [1750, 800, 95];
     
-    function SyncTrack(rate, decim, seconds) {
+    function SyncTrack(rate, decim, seconds, center) {
         this.step = Math.max(1, Math.round(rate / 2000));    // échantillons audio par pas
         this.hop = this.step / decim;                        // pas, en échantillons de piste
         this.hopMs = this.step * 1000 / rate;
@@ -1017,7 +1043,7 @@
         this.en = new Float32Array(size);
         this.base = 0;
         this.n = 0;
-        const w = 2 * Math.PI * (DEMOD_WIDE[0] - 1200) / rate;
+        const w = 2 * Math.PI * (center - 1200) / rate;
         this.cw = Math.cos(w); this.sw = Math.sin(w);
         this.oc = 1; this.os = 0;
         this.ar = this.ai = this.ae = this.k = 0;
@@ -1095,7 +1121,10 @@
         this.rate = rate / this.decim;
         this.spm = this.rate / 1000;              // échantillons de piste par ms
         const capacity = Math.ceil(this.rate * seconds) + 16;
-        this.sync = new SyncTrack(rate, this.decim, seconds);
+        this.sync = new SyncTrack(rate, this.decim, seconds, DEMOD_WIDE[0]);
+        this.band = 2 * DEMOD_WIDE[1] / 1000;     // largeur de bande, kHz
+        this.originMs = 0;
+        this.profiles = {};                       // netteté de synchro par ms, par durée de synchro
         this.wide = new FreqTrack(this.rate, capacity);
         this.narrow = new FreqTrack(this.rate, capacity);
         this.chains = [[DEMOD_WIDE, this.wide], [DEMOD_NARROW, this.narrow]].map(([spec, track]) => {
@@ -1128,6 +1157,329 @@
         this.wide.dropBefore(from);
         this.narrow.dropBefore(from);
         this.sync.dropBefore(from);
+        for (const p of Object.values(this.profiles)) {
+            const n = Math.max(0, Math.ceil((this.base + 25 * this.spm - p.from) / this.spm));
+            p.v.splice(0, n);
+            p.from += n * this.spm;
+        }
+    };
+    
+    // ==========================================================================
+    // MESURE DE LA PIÈCE ET CORRECTION D'ÉCHO
+    // L'émetteur peut placer avant le VIS deux secondes d'un signal connu. Le
+    // récepteur le reconnaît, calcule le filtre qui le rend identique à
+    // l'original, puis applique ce filtre à tout ce qui suit. Rien n'est écarté :
+    // les échos sont remis en phase avec le son direct. Calculs en bande de base
+    // complexe, centrée sur 1750 Hz, à environ 3 kHz.
+    // ==========================================================================
+    
+    const ROOM_MS = 2000;
+    const ROOM_CENTER = 1750;
+    const ROOM_ECHO_MS = 250;                 // longueur du filtre
+    
+    // Une fréquence par milliseconde, de 1100 à 2300 Hz, suite pseudo-aléatoire fixe
+    const ROOM_TONES = (() => {
+        const f = new Float64Array(ROOM_MS);
+        let x = 20261225;
+        for (let i = 0; i < ROOM_MS; i++) {
+            x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+            f[i] = 1100 + 1200 * (x >>> 16) / 65535;
+        }
+        return f;
+    })();
+    
+    function writeRoomSignal(w) {
+        for (const f of ROOM_TONES) w.tone(f, 1);
+    }
+    
+    // Audio -> bande de base ; filtre calculé aux seuls instants de sortie
+    function Baseband(rate) {
+        this.decim = Math.max(1, Math.round(rate / 3000));
+        this.rate = rate / this.decim;
+        const half = Math.round(rate * 0.004), n = 2 * half + 1, fc = 1150 / rate;
+        this.h = new Float64Array(n);
+        let sum = 0;
+        for (let i = 0; i < n; i++) {
+            const t = i - half, s = t ? Math.sin(2 * Math.PI * fc * t) / (Math.PI * t) : 2 * fc;
+            sum += this.h[i] = s * (0.54 - 0.46 * Math.cos(2 * Math.PI * i / (n - 1)));
+        }
+        for (let i = 0; i < n; i++) this.h[i] /= sum;
+        this.n = n;
+        this.bi = new Float64Array(2 * n);
+        this.bq = new Float64Array(2 * n);
+        this.pos = 0;
+        this.k = 0;
+        this.t = 0;
+        this.w = 2 * Math.PI * ROOM_CENTER / rate;
+    }
+    
+    Baseband.prototype.process = function (x) {
+        const { n, h, bi, bq } = this, re = [], im = [];
+        for (let j = 0; j < x.length; j++) {
+            const p = this.pos, a = this.w * this.t++;
+            bi[p] = bi[p + n] = x[j] * Math.cos(a);
+            bq[p] = bq[p + n] = -x[j] * Math.sin(a);
+            this.pos = (p + 1) % n;
+            if (++this.k < this.decim) continue;
+            this.k = 0;
+            let r = 0, m = 0;
+            for (let t = 0, b = this.pos; t < n; t++, b++) { r += h[t] * bi[b]; m += h[t] * bq[b]; }
+            re.push(r); im.push(m);
+        }
+        return { re, im };
+    };
+    
+    // Signal de mesure en bande de base à la cadence 'fs', horloge décalée de 'ppm'
+    function roomTemplate(fs, ppm) {
+        const rate = fs * 4, n = Math.floor(ROOM_MS / 1000 * rate), x = new Float64Array(n + 200);
+        let ph = 0;
+        const start = new Float64Array(ROOM_MS + 1);          // phase au début de chaque ms
+        for (let i = 0; i < ROOM_MS; i++) { start[i] = ph; ph += 2 * Math.PI * ROOM_TONES[i] / 1000; }
+        for (let i = 0; i < n; i++) {
+            const ms = i / rate * 1000 * (1 + ppm * 1e-6), k = Math.min(ROOM_MS - 1, Math.floor(ms));
+            x[i] = Math.sin(start[k] + 2 * Math.PI * ROOM_TONES[k] * (ms - k) / 1000);
+        }
+        const bb = new Baseband(rate), { re, im } = bb.process(x), lead = Math.round((bb.n - 1) / 2 / 4);
+        return { re: Float64Array.from(re.slice(lead)), im: Float64Array.from(im.slice(lead)) };
+    }
+    
+    // Transformée de Fourier rapide sur place, longueur puissance de deux
+    function fft(re, im) {
+        const N = re.length;
+        for (let i = 1, j = 0; i < N; i++) {
+            let k = N >> 1;
+            for (; j & k; k >>= 1) j ^= k;
+            j ^= k;
+            if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+        }
+        for (let len = 2; len <= N; len <<= 1) {
+            const h = len / 2;
+            for (let k = 0; k < h; k++) {
+                const a = -2 * Math.PI * k / len, c = Math.cos(a), s = Math.sin(a);
+                for (let p = k; p < N; p += len) {
+                    const q = p + h, u = re[q] * c - im[q] * s, v = re[q] * s + im[q] * c;
+                    re[q] = re[p] - u; im[q] = im[p] - v;
+                    re[p] += u; im[p] += v;
+                }
+            }
+        }
+    }
+    
+    // Filtre correcteur (moindres carrés). x : signal reçu à partir de L avant le
+    // début de la mesure ; targets : signal connu, une version par écart
+    // d'horloge. Fonction autonome : elle s'exécute aussi dans un Worker.
+    function solveRoom({ xr, xi, L, N, targets, delays }) {
+        const A = new Float64Array(L * L), B = new Float64Array(L * L);
+        let power = 0;
+        for (let i = 0; i < N + L; i++) power += xr[i] * xr[i] + xi[i] * xi[i];
+        // Matrice de covariance, chaque diagonale par récurrence
+        for (let d = 0; d < L; d++) {
+            let r = 0, m = 0;
+            for (let n = L; n < N + L; n++) {
+                r += xr[n] * xr[n - d] + xi[n] * xi[n - d];
+                m += xr[n] * xi[n - d] - xi[n] * xr[n - d];
+            }
+            for (let a = 0; a + d < L; a++) {
+                A[(a + d) * L + a] = r; B[(a + d) * L + a] = -m;
+                const e = N + L - 1 - a, s = L - 1 - a, pr = s >= d ? xr[s - d] : 0, pi = s >= d ? xi[s - d] : 0;
+                r += xr[s] * pr + xi[s] * pi - xr[e] * xr[e - d] - xi[e] * xi[e - d];
+                m += xr[s] * pi - xi[s] * pr - xr[e] * xi[e - d] + xi[e] * xr[e - d];
+            }
+        }
+        for (let a = 0; a < L; a++) A[a * L + a] += 0.003 * N * power / (N + L);
+        // Décomposition de Cholesky
+        for (let i = 0; i < L; i++) {
+            for (let j = 0; j <= i; j++) {
+                let r = A[i * L + j], m = B[i * L + j];
+                for (let k = 0, I = i * L, J = j * L; k < j; k++) {
+                    r -= A[I + k] * A[J + k] + B[I + k] * B[J + k];
+                    m -= B[I + k] * A[J + k] - A[I + k] * B[J + k];
+                }
+                if (i === j) { A[i * L + i] = Math.sqrt(Math.max(r, 1e-12)); B[i * L + i] = 0; }
+                else { A[i * L + j] = r / A[j * L + j]; B[i * L + j] = m / A[j * L + j]; }
+            }
+        }
+        let best = null;
+        for (const t of targets) for (const D of delays) {
+            const pr = new Float64Array(L), pi = new Float64Array(L);
+            let energy = 0;
+            for (let n = D; n < N; n++) {
+                const a = t.re[n - D], b = t.im[n - D], q = n + L;
+                energy += a * a + b * b;
+                for (let l = 0; l < L; l++) {
+                    pr[l] += xr[q - l] * a + xi[q - l] * b;
+                    pi[l] += xr[q - l] * b - xi[q - l] * a;
+                }
+            }
+            let gain = 0;
+            for (let i = 0; i < L; i++) {
+                let r = pr[i], m = pi[i];
+                for (let j = 0, I = i * L; j < i; j++) {
+                    r -= A[I + j] * pr[j] - B[I + j] * pi[j];
+                    m -= A[I + j] * pi[j] + B[I + j] * pr[j];
+                }
+                pr[i] = r / A[i * L + i]; pi[i] = m / A[i * L + i];
+                gain += pr[i] * pr[i] + pi[i] * pi[i];
+            }
+            const error = 1 - gain / energy;
+            if (!best || error < best.error) best = { error, D, wr: pr, wi: pi };
+        }
+        const { wr, wi } = best;
+        for (let i = L - 1; i >= 0; i--) {
+            let r = wr[i], m = wi[i];
+            for (let j = i + 1; j < L; j++) {
+                r -= A[j * L + i] * wr[j] + B[j * L + i] * wi[j];
+                m -= A[j * L + i] * wi[j] - B[j * L + i] * wr[j];
+            }
+            wr[i] = r / A[i * L + i]; wi[i] = m / A[i * L + i];
+        }
+        return best;
+    }
+    
+    // Récepteur alimenté par le signal corrigé : mêmes pistes que Receiver
+    function RoomReceiver(filter, rate, seconds, originMs) {
+        this.rate = rate;
+        this.spm = rate / 1000;
+        this.originMs = originMs;                 // début de cette piste dans la capture
+        this.band = 2.4;
+        this.wr = filter.wr; this.wi = filter.wi;
+        this.L = filter.wr.length;
+        this.error = filter.error;
+        this.bi = new Float64Array(2 * this.L);
+        this.bq = new Float64Array(2 * this.L);
+        this.pos = 0;
+        this.pi = 1; this.pq = 0;
+        this.sync = new SyncTrack(rate, 1, seconds, ROOM_CENTER);
+        this.wide = this.narrow = new FreqTrack(rate, Math.ceil(rate * seconds) + 16);
+        this.profiles = {};
+    }
+    
+    RoomReceiver.prototype = Object.create(Receiver.prototype);
+    
+    // 'quiet' : remplissage du filtre, sans sortie
+    RoomReceiver.prototype.process = function (re, im, quiet) {
+        const { L, wr, wi, bi, bq } = this, k = this.rate / (2 * Math.PI);
+        for (let j = 0; j < re.length; j++) {
+            const p = this.pos = (this.pos + L - 1) % L;      // le plus récent en tête
+            bi[p] = bi[p + L] = re[j];
+            bq[p] = bq[p + L] = im[j];
+            if (quiet) continue;
+            let r = 0, m = 0;
+            for (let l = 0, b = p; l < L; l++, b++) {
+                r += wr[l] * bi[b] - wi[l] * bq[b];
+                m += wr[l] * bq[b] + wi[l] * bi[b];
+            }
+            const f = ROOM_CENTER + Math.atan2(m * this.pi - r * this.pq, r * this.pi + m * this.pq) * k;
+            this.pi = r; this.pq = m;
+            this.narrow.push(Math.max(800, Math.min(3000, f)));
+            this.sync.push(r, m);
+        }
+    };
+    
+    // Écoute du signal de mesure. onReady(récepteur corrigé) à chaque pièce apprise.
+    function RoomListener(rate, seconds, onReady) {
+        this.bb = new Baseband(rate);
+        this.seconds = seconds;
+        this.onReady = onReady;
+        this.re = []; this.im = [];
+        this.base = 0;                            // indice du premier échantillon gardé
+        this.next = 0;                            // prochaine position examinée
+        this.busy = false;
+        this.output = null;
+        const fs = this.bb.rate, t = roomTemplate(fs, 0);
+        // Mesure découpée en 8 parties : tolère l'écart d'horloge
+        this.N = Math.floor(ROOM_MS / 1000 * fs);
+        this.part = Math.floor(this.N / 8);
+        this.parts = [];
+        for (let c = 0; c < 8; c++) {
+            const re = new Float64Array(8192), im = new Float64Array(8192);
+            let e = 0;
+            for (let i = 0; i < this.part; i++) {
+                const r = t.re[c * this.part + i], m = t.im[c * this.part + i];
+                re[c * this.part + i] = r; im[c * this.part + i] = m; e += r * r + m * m;
+            }
+            fft(re, im);
+            this.parts.push({ re, im, e });
+        }
+    }
+    
+    const ROOM_FOUND = 0.035;                 // énergie du trajet principal, part du total
+    const ROOM_DIRECT = 0.85;                 // au-delà : pas d'écho à corriger
+    
+    RoomListener.prototype.process = function (samples, wait) {
+        const { re, im } = this.bb.process(samples);
+        for (let i = 0; i < re.length; i++) { this.re.push(re[i]); this.im.push(im[i]); }
+        if (this.output) this.output.process(re, im);
+        const hop = 8192 - this.N - 16;
+        while (!this.busy && this.base + this.re.length >= this.next + 8192) {
+            const at = this.search(this.next);
+            if (at < 0) { this.next += hop; continue; }
+            this.next = at + this.N;
+            this.learn(at, wait);
+        }
+        // Assez de passé pour une mesure en cours
+        const old = this.next - 2 * this.N - this.base;
+        if (!this.busy && old > 4096) { this.re.splice(0, old); this.im.splice(0, old); this.base += old; }
+    };
+    
+    // Position du signal de mesure dans les 8192 échantillons suivant 'from', ou -1
+    RoomListener.prototype.search = function (from) {
+        const o = from - this.base, xr = Float64Array.from(this.re.slice(o, o + 8192));
+        const xi = Float64Array.from(this.im.slice(o, o + 8192)), hop = 8192 - this.N;
+        const E = new Float64Array(8193), P = new Float64Array(hop);
+        for (let i = 0; i < 8192; i++) E[i + 1] = E[i] + xr[i] * xr[i] + xi[i] * xi[i];
+        if (!(E[8192] > 0)) return -1;
+        fft(xr, xi);
+        this.parts.forEach((p, c) => {
+            const r = new Float64Array(8192), m = new Float64Array(8192);
+            for (let k = 0; k < 8192; k++) {          // conjugué du produit : même sens de transformée
+                r[k] = xr[k] * p.re[k] + xi[k] * p.im[k];
+                m[k] = xr[k] * p.im[k] - xi[k] * p.re[k];
+            }
+            fft(r, m);
+            for (let i = 0; i < hop; i++) {
+                const a = i + c * this.part, e = E[a + this.part] - E[a];
+                if (e > 0) P[i] += (r[i] * r[i] + m[i] * m[i]) / (8192 * 8192) / (e * p.e) / 8;
+            }
+        });
+        let k = 0;
+        for (let i = 1; i < hop; i++) if (P[i] > P[k]) k = i;
+        this.level = P[k];
+        // Pic au bord : la fenêtre suivante le verra en entier
+        return P[k] > ROOM_FOUND && k < hop - 16 ? from + k : -1;
+    };
+    
+    RoomListener.prototype.learn = function (at, wait) {
+        const fs = this.bb.rate, L = Math.round(ROOM_ECHO_MS / 1000 * fs), N = this.N;
+        if (this.level > ROOM_DIRECT) { this.onReady(null); return; }
+        const xr = new Float64Array(N + L), xi = new Float64Array(N + L), o = at - L - this.base;
+        for (let i = 0; i < N + L; i++) { xr[i] = this.re[o + i] || 0; xi[i] = this.im[o + i] || 0; }
+        const targets = [];
+        for (let ppm = -300; ppm <= 300; ppm += 50) targets.push(roomTemplate(fs, ppm));
+        const job = { xr, xi, L, N, targets, delays: [0.35, 0.5, 0.65].map(d => Math.round(d * L)) };
+        const done = filter => {
+            this.busy = false;
+            if (filter.error > 0.5) return;
+            const from = at + N, rx = new RoomReceiver(filter, fs, this.seconds, from / fs * 1000);
+            const cut = from - this.base;
+            rx.process(this.re.slice(Math.max(0, cut - L), cut), this.im.slice(Math.max(0, cut - L), cut), true);
+            rx.process(this.re.slice(cut), this.im.slice(cut));
+            this.output = rx;
+            this.onReady(rx);
+        };
+        this.busy = true;
+        if (wait) { done(solveRoom(job)); return; }
+        // Au micro : calcul à part, la réception continue
+        try {
+            const url = URL.createObjectURL(new Blob([solveRoom.toString() + '\nonmessage = e => postMessage(solveRoom(e.data));'], { type: 'application/javascript' }));
+            const worker = new Worker(url);
+            const end = filter => { worker.terminate(); URL.revokeObjectURL(url); done(filter); };
+            worker.onmessage = e => end(e.data);
+            worker.onerror = () => end(solveRoom(job));
+            worker.postMessage(job);
+        } catch (err) {
+            done(solveRoom(job));
+        }
     };
     
     // ==========================================================================
@@ -1240,7 +1592,7 @@
         this.b0 = b;
         this.track = rx.narrow;
         this.points = new Map();              // ligne -> { pos, q, ok }
-        this.minQ = 3 * Math.max(2, Math.round(mode.syncMs / 4.5)) / (2 * DEMOD_WIDE[1] / 1000 * mode.syncMs);
+        this.minQ = 3 * Math.max(2, Math.round(mode.syncMs / 4.5)) / (rx.band * mode.syncMs);
     }
     
     LineClock.prototype.pos = function (n) { return this.a + this.b * n; };
@@ -1311,7 +1663,7 @@
         }
         if (!q.length) return { snr: 0, df: 0 };
         const m = median(q), part = 0.6 * L / Math.max(2, Math.round(0.6 * L / 4.5));
-        const noise = 1 / (2 * DEMOD_WIDE[1] / 1000 * part);
+        const noise = 1 / (this.rx.band * part);
         return {
             snr: Math.max(0, (m - noise) / Math.max(1e-4, 1 - m)),
             df: Math.atan2(out.im, out.re) / (2 * Math.PI) * 1000 / out.ms
@@ -1332,6 +1684,16 @@
         const v = new Float32Array(n);
         for (let i = 0; i < n; i++) v[i] = rx.sync.tone(from + (i - syncMs) * spm, from + i * spm, off);
         return v;
+    }
+    
+    // Même profil, sans écart de fréquence, gardé et complété au fil de l'eau :
+    // la recherche du mode ne recalcule rien et ne bloque pas la réception
+    function keptProfile(rx, syncMs, from, to) {
+        const p = rx.profiles[syncMs] || (rx.profiles[syncMs] = { from: rx.base + 25 * rx.spm, v: [] });
+        const done = p.from + p.v.length * rx.spm;
+        if (to > done) for (const x of syncProfile(rx, syncMs, done, to, 0)) p.v.push(x);
+        const ms = x => Math.max(0, Math.round((x - p.from) / rx.spm));
+        return Float32Array.from(p.v.slice(ms(from), ms(to)));
     }
     
     // Profil v (1 valeur par ms), lignes de 'period' ms : { phase, period, q, z }
@@ -1397,7 +1759,7 @@
         const profiles = {};
         for (const k of names) {
             const s = SSTV_MODES[k].syncMs;
-            if (!profiles[s]) profiles[s] = syncProfile(rx, s, from, to, off);
+            if (!profiles[s]) profiles[s] = off ? syncProfile(rx, s, from, to, off) : keptProfile(rx, s, from, to);
         }
         const total = Math.floor((to - from) / rx.spm);
         for (const span of [12000, 60000]) {
@@ -1408,6 +1770,14 @@
                     const mode = SSTV_MODES[k];
                     const f = foldProfile(profiles[mode.syncMs], i0, i1, modeLayout(mode).period, mode.syncMs, CLOCK_SPREAD);
                     if (f && f.clear) found.push({ k, mode, f });
+                }
+                // Robot36 se replie aussi à 300 ms : Robot72 seulement si le repliement à
+                // 150 ms tombe nettement plus bas
+                const r72 = found.find(x => x.k === 'robot72');
+                if (r72 && names.includes('robot36')) {
+                    const mode = SSTV_MODES.robot36;
+                    const f = foldProfile(profiles[mode.syncMs], i0, i1, modeLayout(mode).period, mode.syncMs, CLOCK_SPREAD);
+                    if (f && f.q - f.floor > 0.58 * (r72.f.q - r72.f.floor)) Object.assign(r72, { k: 'robot36', mode, f });
                 }
                 found.sort((x, y) => (y.f.q - y.f.floor) - (x.f.q - x.f.floor));
                 for (const { k, mode, f } of found) {
@@ -1922,7 +2292,12 @@
         const rx = new Receiver(rate, 22050, samples.length / rate + 1);
         for (let i = 0; i < samples.length; i += rate) rx.process(samples.subarray(i, i + rate));
         rx.process(new Float32Array(Math.round(rate / 100)));   // vidage des filtres
-        return rx;
+        // Signal de mesure de la pièce : la suite est lue après correction d'écho
+        let corrected = null;
+        const room = new RoomListener(rate, samples.length / rate + 1, out => { corrected = corrected || out; });
+        for (let i = 0; i < samples.length; i += rate) room.process(samples.subarray(i, i + rate), true);
+        room.process(new Float32Array(rate * 3), true);
+        return corrected || rx;
     }
     
     function showFileImage(dec) {
@@ -1976,7 +2351,7 @@
     // ==========================================================================
     
     const fmt = (v, d) => (v === undefined || v === null || isNaN(v)) ? '—' : v.toFixed(d);
-    const ms = i => i / diagTrack.rate * 1000;
+    const ms = i => fileRx.originMs + i / diagTrack.rate * 1000;
     
     function drawResults() {
         const r = diagResult, rows = [];
@@ -1988,6 +2363,7 @@
         } else {
             add(T.vis_code, T.vis_none);
         }
+        if (fileRx.error !== undefined) add(T.room, fmt(10 * Math.log10(fileRx.error), 1) + ' dB');
         if (r.mode) {
             const L = r.layout;
             add(T.mode, `${r.mode.name} (${T.source[r.source]})`);
@@ -2529,6 +2905,7 @@
         const write = { robot36: writeRobotLines, robot72: writeRobotFullLines, martin: writeMartinLines,
                         scottie: writeScottieLines, pd: writePDLines }[mode.lineSequence];
         if (options.includeCalibration) w.tone(FREQ.VIS_LEADER, 1000);
+        if (options.includeRoom) writeRoomSignal(w);
         if (options.includeVIS) writeVIS(w, mode.visCode);
         write(w, colorData, mode);
         return w.samples();
@@ -2553,7 +2930,8 @@
             try {
                 const samples = encodeSignal(txPixels, modeName, {
                     includeVIS: document.getElementById('txVIS').checked,
-                    includeCalibration: document.getElementById('txCalibration').checked
+                    includeCalibration: document.getElementById('txCalibration').checked,
+                    includeRoom: document.getElementById('txRoom').checked
                 });
                 const blob = new Blob([wavBuffer([samples], samples.length, SAMPLE_RATE)], { type: 'audio/wav' });
                 downloadBlob(blob, `sstv_${modeName}_${Date.now()}.wav`);
@@ -2604,7 +2982,11 @@
     let liveWakeLock = null;
     
     let liveRate = 0;             // fréquence d'échantillonnage du micro
-    let liveRx = null;            // signal démodulé, tampon des 5 dernières minutes
+    let liveRx = null;            // signal lu : reçu, ou corrigé de l'écho ; 5 dernières minutes
+    let liveRaw = null;           // signal tel que reçu
+    let liveRoom = null;          // écoute de la mesure de la pièce
+    let liveRoomText = '';
+    let liveBands = null;         // énergies dans et hors de la bande SSTV
     let liveState = 'idle';
     let liveFamily = 'auto';      // 'auto' ou famille imposée
     let liveModeName = 'robot36'; // mode affiché (provisoire tant qu'il n'est pas connu)
@@ -2640,6 +3022,8 @@
         navigator.mediaDevices.addEventListener('devicechange', () => checkMic());
     }
     checkMic();
+    document.getElementById('replayBtn').addEventListener('click', () => document.getElementById('replayInput').click());
+    document.getElementById('replayInput').addEventListener('change', startReplay);
     document.getElementById('micRaw').addEventListener('click', () => setCapture('raw'));
     document.getElementById('micAgc').addEventListener('click', () => setCapture('agc'));
     document.getElementById('stopLiveBtn').addEventListener('click', stopLiveAudio);
@@ -2670,7 +3054,10 @@
     // Préparation de la chaîne de décodage pour une fréquence d'échantillonnage
     function liveInit(rate) {
         liveRate = rate;
-        liveRx = new Receiver(rate, 11025, LIVE_BUFFER_SECONDS + 35);
+        liveRaw = liveRx = new Receiver(rate, 11025, LIVE_BUFFER_SECONDS + 35);
+        liveRoomText = '';
+        liveRoom = new RoomListener(rate, LIVE_BUFFER_SECONDS + 35, liveCorrected);
+        liveBands = new BandMeter(rate);
         liveVisFrom = 0;
         setLiveState('receiving');
         liveRestart(0);
@@ -2679,6 +3066,64 @@
     // Attente limitée : null si rien n'est venu après 'ms'
     function within(promise, ms) {
         return Promise.race([promise, new Promise(done => setTimeout(() => done(null), ms))]);
+    }
+    
+    // ==========================================================================
+    // RELECTURE : un WAV enregistré passe par la chaîne du micro, bloc par bloc,
+    // en temps réel ou accéléré ; STOP est automatique à la fin du fichier
+    // ==========================================================================
+    
+    let liveReplay = null;                    // { samples, rate, name, pos, from, at, speed, timer }
+    
+    async function startReplay(event) {
+        const file = event.target.files[0];
+        event.target.value = '';              // le même fichier peut être repris
+        if (!file || liveState === 'receiving') return;
+        let wav;
+        try {
+            wav = parseWAV(await file.arrayBuffer());
+        } catch (err) {
+            showMicState('WAV : ' + err.message, true);
+            return;
+        }
+        const speed = +document.getElementById('replaySpeed').value;
+        liveInit(wav.rate);
+        liveReplay = { samples: wav.samples, rate: wav.rate, name: file.name, pos: 0, at: performance.now(), speed };
+        liveReplay.timer = setInterval(stepReplay, 40);
+        document.getElementById('startLiveBtn').disabled = true;
+        document.getElementById('replayBtn').disabled = true;
+        document.getElementById('stopLiveBtn').disabled = false;
+        requestWakeLock();
+        liveVisualInterval = setInterval(updateLiveVisuals, 100);
+    }
+    
+    // Blocs dus depuis le dernier passage ; au plus une seconde d'un coup
+    function stepReplay() {
+        const p = liveReplay, now = performance.now(), size = 2048;
+        const due = Math.min(p.rate, (now - p.at) / 1000 * p.rate * p.speed);
+        let sent = 0;
+        while (sent + size <= due && p.pos < p.samples.length) {
+            liveFeed(p.samples.slice(p.pos, p.pos + size));
+            p.pos += size;
+            sent += size;
+        }
+        p.at = due === p.rate ? now : p.at + sent / p.rate / p.speed * 1000;
+        showMicState(T.replaying(p.name, (Math.min(p.pos, p.samples.length) / p.rate).toFixed(0), (p.samples.length / p.rate).toFixed(0)));
+        // Fin du fichier, une fois la pièce apprise si le calcul est en cours
+        if (p.pos >= p.samples.length && !liveRoom.busy) stopLiveAudio();
+    }
+    
+    // Pièce apprise : la réception continue sur le signal corrigé, à partir de la
+    // fin de la mesure ; null : son direct, rien à corriger
+    function liveCorrected(rx) {
+        if (liveState !== 'receiving') return;
+        liveRoomText = rx ? T.room_ok((10 * Math.log10(rx.error)).toFixed(0)) : T.room_none;
+        if (!rx) return;
+        liveRx = rx;
+        liveVisFrom = liveAnchor = liveDetectAt = liveOff = 0;
+        liveAligned = false;
+        livePrevious = liveSource = null;
+        liveRain(null);
     }
     
     // Prise de son : 'raw' (aucun traitement) ou 'agc' (gain automatique seul).
@@ -2699,7 +3144,7 @@
         micCapture = capture;
         showCapture();
         try { localStorage.setItem('sstvMic', capture); } catch (e) { /* stockage refusé */ }
-        if (liveState !== 'receiving') return;
+        if (liveState !== 'receiving' || liveReplay) return;
         const buttons = ['micRaw', 'micAgc', 'stopLiveBtn'].map(id => document.getElementById(id));
         buttons.forEach(b => { b.disabled = true; });
         try {
@@ -2747,7 +3192,7 @@
         let error = null;
         for (const rate of [0, known, 48000, 44100, 16000]) {
             if (rate === undefined || (rate === 0 && error)) continue;
-            const context = rate ? new Context({ sampleRate: rate }) : new Context();
+            const context = new Context(rate ? { latencyHint: 'playback', sampleRate: rate } : { latencyHint: 'playback' });
             try {
                 micSource = context.createMediaStreamSource(liveMediaStream);
                 return context;
@@ -2782,15 +3227,15 @@
                 URL.revokeObjectURL(url);
             }
         }
-        const node = context.createScriptProcessor(4096, 1, 1);
+        const node = context.createScriptProcessor(16384, 1, 1);
         node.onaudioprocess = e => liveFeed(new Float32Array(e.inputBuffer.getChannelData(0)));
         return node;
     }
     
     // Micro d'abord (autorisation demandée au clic), puis chaîne audio
     async function startLiveAudio() {
-        const start = document.getElementById('startLiveBtn');
-        start.disabled = true;
+        document.getElementById('startLiveBtn').disabled = true;
+        document.getElementById('replayBtn').disabled = true;
         try {
             showMicState(T.mic_asking, true);
             const track = await openMic();
@@ -2890,6 +3335,7 @@
     
     function stopLiveAudio() {
         const received = liveState === 'receiving';
+        if (liveReplay) { clearInterval(liveReplay.timer); liveReplay = null; }
         if (liveVisualInterval) { clearInterval(liveVisualInterval); liveVisualInterval = null; }
         closeMic();
         if (liveTapNode) { try { liveTapNode.disconnect(); } catch (e) {} liveTapNode = null; }
@@ -2901,6 +3347,7 @@
         document.getElementById('liveRecordBtn').disabled = true;
         
         showMicState('');
+        document.getElementById('replayBtn').disabled = false;
         document.getElementById('startLiveBtn').disabled = false;
         document.getElementById('stopLiveBtn').disabled = true;
         document.getElementById('levelMeter').style.width = '0%';
@@ -2908,6 +3355,39 @@
         
         setLiveState('idle');
     }
+    
+    // Énergie du signal dans la bande SSTV et de part et d'autre : un signal qui
+    // domine nettement ses voisines n'est pas bruité
+    function BandMeter(rate) {
+        const filter = (f0, q) => {
+            const w = 2 * Math.PI * f0 / rate, a = Math.sin(w) / (2 * q), n = 1 + a;
+            return { b: a / n, a1: -2 * Math.cos(w) / n, a2: (1 - a) / n };
+        };
+        this.bands = [filter(500, 2), filter(1700, 1), filter(3600, 2)].map(c => ({ c, s: new Float64Array(8), e: 0 }));
+    }
+    
+    BandMeter.prototype.process = function (x) {
+        for (const band of this.bands) {
+            const { c, s } = band;
+            let sum = 0;
+            for (let i = 0; i < x.length; i++) {
+                let v = x[i];
+                for (let k = 0; k < 8; k += 4) {          // deux cellules passe-bande
+                    const y = c.b * (v - s[k + 1]) - c.a1 * s[k + 2] - c.a2 * s[k + 3];
+                    s[k + 1] = s[k]; s[k] = v; s[k + 3] = s[k + 2]; s[k + 2] = y;
+                    v = y;
+                }
+                sum += v * v;
+            }
+            band.e = 0.98 * band.e + 0.02 * sum / x.length;
+        }
+    };
+    
+    // Signal présent et propre
+    BandMeter.prototype.clean = function () {
+        const [low, mid, high] = this.bands.map(b => b.e);
+        return mid > 1e-7 && mid > 10 * Math.max(low, high);
+    };
     
     // Bloc d'échantillons reçu du micro
     function liveFeed(samples) {
@@ -2927,17 +3407,20 @@
             liveRecord.length += samples.length;
             if (liveRecord.length >= LIVE_RECORD_MAX_SECONDS * liveRate) saveLiveRecord();
         }
-        liveRx.process(samples);
+        liveRaw.process(samples);
+        liveRoom.process(samples);
+        liveBands.process(samples);
         
         // Tampon circulaire : 5 dernières minutes, sans toucher l'image en cours
-        const rate = liveRx.rate;
-        if (liveRx.len - liveRx.base > (LIVE_BUFFER_SECONDS + 30) * rate) {
-            let from = liveRx.len - LIVE_BUFFER_SECONDS * rate;
-            if (liveDec) from = Math.min(from, liveDec.expected - 2 * rate);
-            liveRx.dropBefore(from);
+        for (const rx of new Set([liveRaw, liveRx])) {
+            if (rx.len - rx.base <= (LIVE_BUFFER_SECONDS + 30) * rx.rate) continue;
+            let from = rx.len - LIVE_BUFFER_SECONDS * rx.rate;
+            if (liveDec && liveDec.rx === rx) from = Math.min(from, liveDec.expected - 2 * rx.rate);
+            rx.dropBefore(from);
         }
         
         if (liveState === 'receiving') {
+            for (const s of [4.862, 9, 20]) keptProfile(liveRx, s, liveRx.len, liveRx.len);
             liveWatchVIS();
             liveDetect(false);
             liveDec.step();
@@ -2994,7 +3477,7 @@
         } else {
             prepareLiveCanvas(mode);
         }
-        const from = old ? old.expected - old.L.firstSyncEnd * liveRx.spm : liveRx.len;
+        const from = !old ? liveRx.len : old.rx === liveRx ? old.expected - old.L.firstSyncEnd * liveRx.spm : liveRx.base;
         liveDec = new RainDecoder(liveRx, liveModeName, Math.max(from, liveRx.base), row, liveImageData.data, clock);
         liveDec.step();
         showLiveMode();
@@ -3025,7 +3508,7 @@
             if (rx.len - heard < 5 * second + liveDec.L.period * rx.spm) return;
             from = Math.max(from, heard);
         }
-        if (!now) from = Math.max(from, rx.len - 60 * second);
+        if (!now) from = Math.max(from, rx.len - 30 * second);
         if (rx.len - from < 4 * second) return;
         const d = detectMode(rx, liveCandidates(), from, rx.len, 0);
         if (!d) return;
@@ -3095,6 +3578,11 @@
         // Synchro : rapport signal/bruit (pointage, accord), lignes mesurées et prédites
         const dec = liveState !== 'receiving' && liveLastDone && liveDec.measured() < liveDec.L.syncs / 2 ? liveLastDone : liveDec;
         const heard = dec && dec.measured(), lines = dec && dec.window();
+        // Signal propre, synchros brouillées depuis 6 s : l'écho de la pièce
+        const clear = heard >= 8 && heard >= 0.5 * lines && dec.snr > 2;
+        const echo = liveState === 'receiving' && liveRx === liveRaw && !clear && lines >= 16 && liveRx.len - liveAnchor > 6 * liveRx.rate && liveBands.clean();
+        document.getElementById('liveEcho').textContent = echo ? T.echo : '';
+        document.getElementById('liveRoomState').textContent = liveRoomText;
         document.getElementById('liveSync').textContent = !dec ? '' : heard < 8 || heard < 0.2 * lines ? T.sync_search
             : T.sync_state(dec.snr > 0 ? (10 * Math.log10(dec.snr)).toFixed(0) : '--', heard, lines);
     }
@@ -3164,6 +3652,12 @@
     
     // Effacer : la réception repart de maintenant
     function clearLiveImage() {
+        if (liveState === 'receiving') {          // retour au signal reçu, jusqu'à la prochaine mesure
+            liveRx = liveRaw;
+            liveRoom.output = null;
+            liveRoomText = '';
+            liveVisFrom = liveRx.len;
+        }
         liveRestart(liveRx ? liveRx.len : 0);
     }
     
