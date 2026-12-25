@@ -3,7 +3,7 @@
   Objet    : Présentation du dépôt sstv (émission, réception et diagnostic SSTV)
   Auteur   : Eric PERRET
   Date     : 2026-12-25
-  Version  : 1.8
+  Version  : 1.9
   Licence  : CC BY-NC 4.0
 -->
 
@@ -11,41 +11,42 @@
 
 🇬🇧 [English version: README.md](README.md)
 
-Télévision à balayage lent (SSTV) dans le navigateur : émission d'une image en fichier audio, décodage d'un fichier ou du son en direct, diagnostic d'un enregistrement. Trois fichiers HTML autonomes, aucune librairie, aucune installation. Interfaces en français (diagnostic en français ou en anglais, selon le navigateur).
+Télévision à balayage lent (SSTV) dans le navigateur : émission d'une image en fichier audio, décodage d'un fichier ou du son en direct, diagnostic d'un enregistrement. Émission et réception dans une seule page, plus un outil de diagnostic autonome ; aucune librairie, aucune installation. Interface en français ou en anglais, selon le navigateur.
 
 ▶️ **[Page d'accueil des outils](https://ericperret.github.io/sstv/index2.html)**
 
 | Outil | Lancer |
 |---|---|
-| Émetteur SSTV multi-mode v4 | ▶️ **[sstv_tx_multimode_v4.html](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html)** |
-| SSTV Decoder Ultimate | ▶️ **[sstv_decoder_ultimate.html](https://ericperret.github.io/sstv/sstv_decoder_ultimate.html)** |
+| SSTV — émission (TX) | ▶️ **[sstv_tx_multimode_v4.html#tx](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#tx)** |
+| SSTV — réception d'un fichier WAV (RX) | ▶️ **[sstv_tx_multimode_v4.html#rx](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#rx)** |
+| SSTV — réception au micro (RX) | ▶️ **[sstv_tx_multimode_v4.html#micro](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#micro)** |
 | SSTV Diagnostic | ▶️ **[sstv_diagnostic.html](https://ericperret.github.io/sstv/sstv_diagnostic.html)** |
 
 ---
 
-## Émetteur SSTV multi-mode v4
+## Émission (TX)
 
 ![Émetteur SSTV multi-mode v4](screenshot_sstv_tx_multimode_v4.png)
 
 | Fonction | Description |
 |---|---|
 | Image | Chargement d'une image, mise à l'échelle du mode choisi |
-| Modes | Robot36 couleur et N&B, Robot72, Martin M1 / M2, Scottie S1 / S2, PD90, PD120, PD160, PD180, PD240 (durée affichée) |
+| Modes | Robot36, Robot72, Martin M1 / M2, Scottie S1 / S2, PD90, PD120, PD160, PD180, PD240 (durée affichée) |
 | Signal | WAV PCM 16 bits mono 44,1 kHz, temps exact à l'échantillon (ligne Robot36 = 150,000 ms) |
 | En-tête | Code VIS normalisé (bit de start, 7 bits, parité paire, bit de stop), mire de calibration 1 s à 1 900 Hz en option |
 | Sortie | Fichier WAV téléchargé, à diffuser par un émetteur ou un haut-parleur |
 
-## SSTV Decoder Ultimate
+## Réception (RX)
 
 ![SSTV Decoder Ultimate](screenshot_sstv_decoder_ultimate.png)
 
 | Fonction | Description |
 |---|---|
 | Sources | Fichier WAV (8 / 16 / 24 / 32 bits ou flottant, mono ou stéréo, toute fréquence d'échantillonnage), ou micro en direct à sa fréquence native (adapté au téléphone, écran maintenu allumé) |
-| Modes | Détection automatique par code VIS, ou forcé : Robot36 / 72, Martin M1 / M2, Scottie S1 / S2, PD90 à PD240 |
-| Synchronisation | Tous les modes : synchro suivie ligne par ligne et horloge mesurée (pas d'inclinaison) ; correction de fréquence automatique (AFC) mesurée sur l'amorce du VIS et les synchros, jusqu'à ±250 Hz |
+| Modes | Reconnus automatiquement au code VIS, sinon aux synchros, ou imposés : Robot36 / 72, Martin M1 / M2, Scottie S1 / S2, PD90 à PD240, chacun avec sa variante N&B |
+| Synchronisation | Horloge de ligne prédictive : chaque ligne est lue à sa position prédite, une synchro manquante ne casse pas l'image, une coupure du son est recalée ; correction de fréquence automatique (AFC) jusqu'à ±250 Hz avec VIS, ±100 Hz sans |
 | Fichier WAV | Ouvrir un fichier lance le diagnostic intégré (VIS, mesures de synchro, écart d'horloge, dérive, tracés des écarts et de la fréquence) et décode aussitôt si le mode est connu |
-| Micro | Choix de la famille (Robot, Martin, Scottie, PD) ; réception lancée par START ; les 5 dernières minutes sont gardées, toucher l'image les redécode dans le sous-mode suivant, même après STOP |
+| Micro | Automatique, ou famille imposée (Robot, Martin, Scottie, PD) ; réception lancée par START ; rapport signal/bruit des synchros affiché ; les 5 dernières minutes sont gardées, toucher l'image les redécode dans le sous-mode suivant, même après STOP |
 | Sortie | Export PNG de l'image décodée ; enregistrement WAV de la capture micro |
 
 ## SSTV Diagnostic
@@ -63,7 +64,7 @@ Télévision à balayage lent (SSTV) dans le navigateur : émission d'une image 
 
 ## Versions
 
-Les outils à la racine du dépôt sont la version **approuvée**. La version en cours est dans le dossier [dev/](dev/), mêmes noms de fichiers, en ligne sur ▶️ **[dev/index2.html](https://ericperret.github.io/sstv/dev/index2.html)**. Une version n'est copiée à la racine qu'une fois approuvée ; chaque version approuvée porte une étiquette (`tx-4.2`, `rx-1.8`, `diag-2.0`…).
+Tous les fichiers sont à la racine du dépôt ; chaque version approuvée porte une étiquette (`tx-4.2`, `rx-1.8`, `diag-2.0`…). L'ancienne adresse du décodeur renvoie vers la page unique.
 
 ## Radioamateurisme
 
@@ -80,7 +81,7 @@ La SSTV sert aux radioamateurs pour transmettre des images en HF / VHF. Ces outi
 | 2026-10-17 | Décodeur 1.4 : aucun journal affiché ; onglet micro épuré : Robot36 seul, démarrage sur les synchros (VIS facultatif), bouton tactile des traitements audio utilisable pendant la capture, jauge -90 à 0 dBFS, enregistrement de la capture sous l'image |
 | 2026-10-17 | Décodeur 1.5 : réception micro lancée au clic sur START sans attendre VIS ni synchro, en continu jusqu'à STOP (les images s'enchaînent), accrochage sur la première synchro trouvée ; un VIS Robot36 recale l'image en haut |
 | 2026-10-17 | Décodeur 1.6 : micro avec annulation d'écho et réduction de bruit coupées, préampli (gain automatique) actif avec un bouton pour le couper ; téléchargement PNG et WAV corrigé sur Chrome Android |
-| 2026-10-18 | Approuvé : émetteur 4.1, décodeur 1.6. En cours dans [dev/](https://ericperret.github.io/sstv/dev/index2.html) : émetteur 4.2 (Robot72 corrigé, PD90 / PD160 / PD240), décodeur 1.7 (tous les modes avec suivi de synchro, choix de la famille au micro, tampon de 5 minutes redécodé en touchant l'image) |
+| 2026-10-18 | Approuvé : émetteur 4.1, décodeur 1.6. En cours dans dev/ : émetteur 4.2 (Robot72 corrigé, PD90 / PD160 / PD240), décodeur 1.7 (tous les modes avec suivi de synchro, choix de la famille au micro, tampon de 5 minutes redécodé en touchant l'image) |
 | 2026-10-18 | Approuvé : diagnostic 2.0 |
 | 2026-10-18 | En cours dans dev/ : décodeur 1.8, onglet fichier avec le diagnostic intégré : ouvrir un WAV lance les mesures et décode aussitôt si le mode est connu (VIS ou choisi) ; correction de fréquence automatique (AFC) mesurée sur l'amorce du VIS et les synchros, jusqu'à ±250 Hz ; boutons Analyser / Décoder, Doppler manuel, forme d'onde et spectrogramme supprimés |
 | 2026-10-18 | Approuvé : émetteur 4.2, décodeur 1.8 |
@@ -90,6 +91,7 @@ La SSTV sert aux radioamateurs pour transmettre des images en HF / VHF. Ces outi
 | 2026-10-18 | En cours dans dev/ : décodeur 1.12 et émetteur 4.4, interface en français ou en anglais selon la langue du navigateur (aucun réglage) ; mise en page de l'émetteur adaptée au téléphone |
 | 2026-10-18 | Charte graphique AZS sur toutes les pages (stable et dev/) : palette ardoise / ambre / cyan, bandeau AZS avec lien de retour vers www.azs.fr, polices système ; aucun changement fonctionnel ; captures refaites |
 | 2026-12-25 | En cours dans dev/ : décodeur 1.13, signal faible : mode reconnu sans VIS par repliement des synchros (fichier et micro), « Automatique » au micro, famille ou sous-mode imposés seulement au besoin ; filtre adapté sur la synchro et horloge de ligne prédictive (synchro manquante prédite, coupure du son recalée) ; lecture en bande étroite ou large selon le rapport signal/bruit ; AFC au micro ; S/B des synchros affiché |
+| 2026-12-25 | SSTV 5.0 : émetteur 4.4 et décodeur 1.13 réunis dans une seule page, sstv_tx_multimode_v4.html (#tx, #rx, #micro) ; dossier dev/ supprimé, tout à la racine |
 
 ## Licence
 
