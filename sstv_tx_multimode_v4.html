@@ -6,7 +6,7 @@
                WAV (TX), décodage d'un fichier WAV avec diagnostic (RX) ou du
                micro en direct ; modes Robot, Martin, Scottie, PD
   Auteur     : Eric PERRET
-  Version    : 5.2
+  Version    : 5.3
   Date       : 2026-12-25
   Plateforme : HTML / CSS / JavaScript, Web Audio, fichier unique, aucune librairie
   Adresses   : #tx émission, #rx réception d'un fichier, #micro réception au micro
@@ -21,6 +21,14 @@
                      débranché, bloqué, silencieux, actif) ; démarrage qui ne
                      peut plus rester en attente sans message ; micro et sortie
                      de fréquences différentes acceptés
+    5.3 (2026-12-25) micro : choix RAW ou CAG, commutable en réception et gardé
+                     d'une fois sur l'autre ; traitements réellement appliqués
+                     par l'appareil affichés ; S/B affiché seulement quand des
+                     synchros sont reconnues ; bruits graves de la pièce
+                     (sous 500 Hz) sans effet sur la synchro et l'image ;
+                     réverbération mieux tolérée ; affichage en défilement :
+                     lignes de haut en bas puis retour en haut, en boucle, sans
+                     relecture ; image posée en haut seulement après STOP
   Historique de l'émetteur :
     4.0 (2026-01-17) version initiale multi-mode
     4.1 (2026-10-17) VIS conforme (bit de start, 7 bits, parité paire) ;
@@ -122,7 +130,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SSTV v5.2</title>
+    <title>SSTV v5.3</title>
     <style>
         body {
             font-family: 'Consolas', 'Monaco', monospace;
@@ -475,6 +483,10 @@
                 <button id="startLiveBtn" style="padding:15px 30px;font-size:16px;">▶ START</button>
                 <button id="stopLiveBtn" disabled style="padding:15px 30px;font-size:16px;border-color:#f85149;color:#f85149;">■ STOP</button>
             </div>
+            <div class="source" role="group">
+                <button id="micRaw" class="toggle-btn">RAW</button>
+                <button id="micAgc" class="toggle-btn" data-t="agc"></button>
+            </div>
             <div id="micState" class="warn" style="display:none;text-align:center;margin:0 0 12px;"></div>
             <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
                 <select id="liveFamily" class="family-select">
@@ -520,9 +532,9 @@
     const LANG = (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en';
     const TEXT = {
         fr: {
-            title: 'SSTV v5.2',
+            title: 'SSTV v5.3',
             h1: '📡 SSTV — émission et réception',
-            subtitle: 'Version 5.2 — Robot, Martin, Scottie, PD',
+            subtitle: 'Version 5.3 — Robot, Martin, Scottie, PD',
             tab_tx: '📤 TX', tab_rx: '📥 RX', src_file: '📁 Fichier WAV', src_micro: '🎤 Micro',
             tx_h_image: '1. Charger une image', tx_h_mode: '2. Mode SSTV', tx_h_encode: '3. Encoder et télécharger',
             tx_advanced: 'Options avancées',
@@ -557,9 +569,10 @@
             mic_suspended: 'Son bloqué par le navigateur : cliquer dans la page',
             mic_nodata: 'Micro ouvert, mais aucun son ne parvient à la page',
             mic_silent: name => `Micro silencieux ou coupé : ${name}`,
-            mic_on: (name, rate) => `Micro actif : ${name}, ${rate} Hz`,
+            mic_on: (name, rate, state) => `Micro actif : ${name}, ${rate} Hz, ${state}`,
+            agc: 'CAG', noise_reduction: 'réduction de bruit', echo_cancel: 'annulation d\'écho',
             sync_search: 'Synchro : recherche',
-            sync_state: (snr, m, p) => `Synchro : S/B ${snr} dB, ${m} lignes mesurées, ${p} prédites`,
+            sync_state: (snr, m, n) => `Synchro : S/B ${snr} dB, ${m} lignes mesurées sur ${n}`,
             no_mode: 'Mode non reconnu (ni VIS, ni synchros) : choisir le mode.',
             no_sync: 'Pas assez de synchros trouvées pour mesurer l\'horloge.',
             col_item: 'Mesure', col_meas: 'Mesuré', col_nom: 'Nominal',
@@ -577,9 +590,9 @@
             meas_a: 'A :', meas_b: 'B :', meas_d: 'Δt ='
         },
         en: {
-            title: 'SSTV v5.2',
+            title: 'SSTV v5.3',
             h1: '📡 SSTV — transmit and receive',
-            subtitle: 'Version 5.2 — Robot, Martin, Scottie, PD',
+            subtitle: 'Version 5.3 — Robot, Martin, Scottie, PD',
             tab_tx: '📤 TX', tab_rx: '📥 RX', src_file: '📁 WAV file', src_micro: '🎤 Microphone',
             tx_h_image: '1. Load an image', tx_h_mode: '2. SSTV mode', tx_h_encode: '3. Encode and download',
             tx_advanced: 'Advanced options',
@@ -614,9 +627,10 @@
             mic_suspended: 'Sound blocked by the browser: click in the page',
             mic_nodata: 'Microphone open, but no sound reaches the page',
             mic_silent: name => `Microphone silent or muted: ${name}`,
-            mic_on: (name, rate) => `Microphone active: ${name}, ${rate} Hz`,
+            mic_on: (name, rate, state) => `Microphone active: ${name}, ${rate} Hz, ${state}`,
+            agc: 'AGC', noise_reduction: 'noise reduction', echo_cancel: 'echo cancellation',
             sync_search: 'Sync: searching',
-            sync_state: (snr, m, p) => `Sync: S/N ${snr} dB, ${m} lines measured, ${p} predicted`,
+            sync_state: (snr, m, n) => `Sync: S/N ${snr} dB, ${m} lines measured out of ${n}`,
             no_mode: 'Mode not recognised (no VIS, no sync): choose the mode.',
             no_sync: 'Not enough sync pulses found to measure the clock.',
             col_item: 'Item', col_meas: 'Measured', col_nom: 'Nominal',
@@ -988,7 +1002,9 @@
     // 1 = ton pur, proche de 0 = image ou bruit, quel que soit le niveau.
     // ==========================================================================
     
-    const DEMOD_WIDE = [1900, 1950, 69];      // centre, coupure (Hz), longueur à 44,1 kHz
+    // Centre, coupure (Hz), longueur à 44,1 kHz. La bande large part de 500 Hz :
+    // les bruits graves d'une pièce, plus forts que le signal, restent dehors.
+    const DEMOD_WIDE = [2200, 1700, 121];
     const DEMOD_NARROW = [1750, 800, 95];
     
     function SyncTrack(rate, decim, seconds) {
@@ -1339,11 +1355,12 @@
             if (!best || sum[k] > best.peak) best = { peak: sum[k], k, T, sum: sum.slice() };
         }
         // Fond et dispersion hors du pic ; second pic : période fausse
-        const rest = [];
+        const rest = [], echo = Math.max(guard, bins * 0.12);      // traîne de réverbération
         let second = 0;
         for (let j = 0; j < bins; j++) {
             const d = Math.abs(j - best.k);
-            if (Math.min(d, bins - d) > guard) { rest.push(best.sum[j]); if (best.sum[j] > second) second = best.sum[j]; }
+            if (Math.min(d, bins - d) > guard) rest.push(best.sum[j]);
+            if (Math.min(d, bins - d) > echo && best.sum[j] > second) second = best.sum[j];
         }
         const floor = median(rest), mad = median(rest.map(x => Math.abs(x - floor))) * 1.4826 + 1e-6;
         const z = (best.peak - floor) / mad;
@@ -1547,7 +1564,7 @@
     
     // Synchro perdue : moins de deux des six dernières lignes mesurées
     ImageDecoder.prototype.lost = function (n) {
-        const { from, clock } = this.seg;
+        const clock = this.seg.clock, from = Math.max(this.seg.from, this.first || 0);
         if (n - from < 5) return false;
         let ok = 0;
         for (let i = n - 5; i <= n; i++) if (clock.points.get(i)?.ok) ok++;
@@ -1673,10 +1690,89 @@
             // Robot36 : séparateur 1500 Hz -> R-Y ; 2300 Hz -> B-Y ; ambigu : parité
             const s0 = end + this.L.sepAt * spm * k;
             const f = this.track.mean(s0 + 0.5 * spm * k, s0 + (m.separatorMs - 0.5) * spm * k) - this.off;
-            r.isCr = f < 1700 ? true : f > 2100 ? false : (n % 2 === 0);
+            // Alternance R-Y / B-Y suivie sur les lignes précédentes : un séparateur
+            // noyé n'inverse pas les couleurs
+            const odd = n & 1 ? -1 : 1, seen = Math.max(-1, Math.min(1, (1900 - f) / 400));
+            this.crVote = 0.9 * (this.crVote || 0) + odd * seen;
+            r.isCr = odd * this.crVote > 0;
         }
-        this.rows[n] = r;
+        this.rows[n % this.L.syncs] = r;
     };
+    
+    // ==========================================================================
+    // DÉFILEMENT AU MICRO : une ligne après l'autre, de haut en bas, puis retour
+    // en haut, sans fin. Aucune ligne n'est relue ni déplacée : l'horloge ne
+    // règle que la position horizontale des lignes à venir.
+    // ==========================================================================
+    
+    const RAIN_LINES = 64;                    // lignes gardées pour l'horloge
+    
+    // from : première ligne attendue ; row : rangée de l'image où elle s'affiche
+    function RainDecoder(rx, modeName, from, row, image, clock) {
+        ImageDecoder.call(this, rx, modeName, from, 0, image, null);
+        const T = this.L.period * rx.spm, L = this.L;
+        this.n = row;
+        const c = this.seg.clock;
+        c.b = clock ? clock.b : T;
+        c.a = from + L.firstSyncEnd * rx.spm - c.b * row;
+        if (clock) c.a = clock.pos(Math.ceil((from - clock.a) / clock.b)) - c.b * row;
+        this.first = row;
+        this.synced = !!clock;
+    }
+    
+    RainDecoder.prototype = Object.create(ImageDecoder.prototype, {
+        seg: { get() { return this.segs[0]; } },
+        expected: { get() { return this.seg.clock.pos(this.n); } }
+    });
+    
+    RainDecoder.prototype.step = function () {
+        const { rx, L } = this, clock = this.seg.clock;
+        while (rx.len >= clock.pos(this.n) + (Math.max(8, L.maxEnd * 1.01) + 2) * rx.spm) {
+            const n = this.n;
+            clock.measure(n, 4);
+            clock.points.delete(n - RAIN_LINES);
+            if (this.synced) clock.fit();
+            if (n - this.first >= 7 && n % 4 === 3 && (!this.synced || this.lost(n))) this.align(n);
+            if (this.synced && n % 8 === 7) this.tune();
+            this.read(n);
+            this.draw(n % L.syncs);
+            this.n++;
+        }
+    };
+    
+    // Synchro cherchée par repliement des dernières lignes ; la suite est lue à
+    // cette position, le numéro de ligne ne change pas
+    RainDecoder.prototype.align = function (n) {
+        const { rx, mode, off } = this, spm = rx.spm, old = this.seg.clock;
+        const n0 = Math.max(this.first, n - (this.synced ? 15 : RAIN_LINES - 1));
+        const from = Math.max(rx.base + 25 * spm, old.pos(n0) - old.b / 2), to = Math.min(rx.len, old.pos(n) + old.b / 2);
+        const v = syncProfile(rx, mode.syncMs, from, to, off);
+        const f = foldProfile(v, 0, v.length, old.b / spm, mode.syncMs, this.synced ? 1e-4 : CLOCK_SPREAD);
+        if (!f || !f.clear) return;
+        const { clock } = clockFromFold(rx, mode, f, from, old.pos(n) - f.period * spm * n, off);
+        if (this.synced && (Math.abs(clock.pos(n) - old.pos(n)) < spm || f.q < 1.3 * old.quality(old.pos(n)))) return;
+        clock.b0 = this.L.period * spm;
+        clock.track = this.track;
+        for (let i = firstSyncLine(clock, n0, n, f, this.synced ? old : null); i <= n; i++) clock.measure(i, 4);
+        clock.fit();
+        this.segs = [{ from: this.first, clock }];
+        this.synced = true;
+    };
+    
+    // Variante N&B ou couleur du même mode : mêmes lignes, autre affichage
+    RainDecoder.prototype.setVariant = function (modeName) {
+        this.modeName = modeName;
+        this.mode = SSTV_MODES[modeName];
+        for (let i = 0; i < this.L.syncs; i++) this.draw(i);
+    };
+    
+    RainDecoder.prototype.rowsDone = function () {
+        return (this.n % this.L.syncs) * this.L.rowsPerSync;
+    };
+    
+    // Lignes sur lesquelles porte l'horloge
+    RainDecoder.prototype.window = function () { return Math.min(RAIN_LINES, this.n - this.first); };
+    ImageDecoder.prototype.window = function () { return this.n; };
     
     // Gris : luminance Y (échelle studio 16-235) ramenée en pleine échelle
     function grayFromY(y, out, idx) {
@@ -2515,6 +2611,7 @@
     let liveSource = null;        // origine du mode : 'vis', 'sync', 'forced', ou null
     let liveAnchor = 0;           // début de réception : START, effacement, VIS ou première synchro
     let liveAligned = false;      // début d'image connu (VIS ou synchros)
+    let livePrevious = null;      // image d'avant, même mode : { start, off }
     let liveOff = 0;              // écart de fréquence mesuré sur le VIS
     let liveDetectAt = 0;         // prochaine recherche du mode sur les synchros
     let liveDec = null;           // image en cours de décodage
@@ -2543,6 +2640,8 @@
         navigator.mediaDevices.addEventListener('devicechange', () => checkMic());
     }
     checkMic();
+    document.getElementById('micRaw').addEventListener('click', () => setCapture('raw'));
+    document.getElementById('micAgc').addEventListener('click', () => setCapture('agc'));
     document.getElementById('stopLiveBtn').addEventListener('click', stopLiveAudio);
     document.getElementById('liveSaveBtn').addEventListener('click', saveLiveImage);
     document.getElementById('liveClearBtn').addEventListener('click', clearLiveImage);
@@ -2582,11 +2681,54 @@
         return Promise.race([promise, new Promise(done => setTimeout(() => done(null), ms))]);
     }
     
-    // Ouverture du micro : tous les traitements du navigateur coupés
-    // (annulation d'écho, réduction de bruit, gain automatique)
+    // Prise de son : 'raw' (aucun traitement) ou 'agc' (gain automatique seul).
+    // Annulation d'écho et réduction de bruit toujours coupées.
+    let micCapture = 'raw';
+    try { if (localStorage.getItem('sstvMic') === 'agc') micCapture = 'agc'; } catch (e) { /* stockage refusé */ }
+    
+    function showCapture() {
+        document.getElementById('micRaw').setAttribute('aria-pressed', micCapture === 'raw');
+        document.getElementById('micAgc').setAttribute('aria-pressed', micCapture === 'agc');
+    }
+    
+    showCapture();
+    
+    // Changement pendant la réception : micro rouvert, même chaîne de décodage
+    async function setCapture(capture) {
+        if (capture === micCapture) return;
+        micCapture = capture;
+        showCapture();
+        try { localStorage.setItem('sstvMic', capture); } catch (e) { /* stockage refusé */ }
+        if (liveState !== 'receiving') return;
+        const buttons = ['micRaw', 'micAgc', 'stopLiveBtn'].map(id => document.getElementById(id));
+        buttons.forEach(b => { b.disabled = true; });
+        try {
+            closeMic();
+            await openMic();
+            micSource = liveAudioContext.createMediaStreamSource(liveMediaStream);
+            micSource.connect(liveTapNode);
+            micHeardAt = micSoundAt = performance.now();
+            buttons.forEach(b => { b.disabled = false; });
+        } catch (err) {
+            console.error(err);
+            buttons.forEach(b => { b.disabled = false; });
+            stopLiveAudio();
+            setMicProblem(micMessage(err), true);
+        }
+    }
+    
+    // Traitements réellement appliqués par l'appareil
+    function captureState(track) {
+        const s = track.getSettings ? track.getSettings() : {}, on = [];
+        if (s.autoGainControl) on.push(T.agc);
+        if (s.noiseSuppression) on.push(T.noise_reduction);
+        if (s.echoCancellation) on.push(T.echo_cancel);
+        return on.length ? on.join(' + ') : 'RAW';
+    }
+    
     async function openMic() {
         liveMediaStream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: micCapture === 'agc' }
         });
         const track = liveMediaStream.getAudioTracks()[0];
         track.onended = () => {                // micro débranché ou autorisation retirée
@@ -2719,7 +2861,7 @@
             showMicState(T.mic_suspended, true);
         } else if (now - micHeardAt > 2000) showMicState(T.mic_nodata, true);
         else if (track.muted || now - micSoundAt > 3000) showMicState(T.mic_silent(track.label), true);
-        else showMicState(T.mic_on(track.label, liveRate));
+        else showMicState(T.mic_on(track.label, liveRate, captureState(track)));
     }
     
     function setMicProblem(reason, show) {
@@ -2747,13 +2889,14 @@
     }
     
     function stopLiveAudio() {
+        const received = liveState === 'receiving';
         if (liveVisualInterval) { clearInterval(liveVisualInterval); liveVisualInterval = null; }
         closeMic();
         if (liveTapNode) { try { liveTapNode.disconnect(); } catch (e) {} liveTapNode = null; }
         if (liveAudioContext) { liveAudioContext.close(); liveAudioContext = null; }
         if (liveWakeLock) { liveWakeLock.release(); liveWakeLock = null; }
         setLiveState('idle');
-        liveFinalize();
+        if (received) livePlace();
         if (liveRecord) saveLiveRecord();
         document.getElementById('liveRecordBtn').disabled = true;
         
@@ -2797,7 +2940,8 @@
         if (liveState === 'receiving') {
             liveWatchVIS();
             liveDetect(false);
-            liveAdvance(false);
+            liveDec.step();
+            liveShow();
         }
     }
     
@@ -2812,17 +2956,52 @@
         return BASE_MODES.filter(k => liveFamily === 'auto' || SSTV_MODES[k].family === liveFamily);
     }
     
-    // Mode et début d'image trouvés : décodage repris de ce début
-    function liveSetMode(modeName, start, off, source) {
-        liveModeName = modeName;
+    // Mode reconnu pendant la réception : le défilement continue dans ce mode,
+    // à la même hauteur ; le début d'image est gardé pour la pose après STOP
+    function liveSetMode(modeName, start, off, source, clock) {
+        const same = liveSource !== null && modeName === baseMode(liveModeName);
+        livePrevious = same && liveAligned ? { start: liveAnchor, off: liveOff } : null;
         liveAnchor = start;
         liveAligned = true;
         liveOff = off;
         liveSource = source;
-        liveRedecode();
+        if (!same) {
+            liveModeName = modeName;
+            if (liveState === 'receiving') liveRain(clock);
+        }
+        showLiveMode();
     }
     
-    // Un VIS reconnu fixe le mode et le début d'image
+    function baseMode(name) { return name.replace(/nb$/, ''); }
+    
+    // Défilement dans le mode courant à partir de maintenant
+    function liveRain(clock) {
+        const mode = SSTV_MODES[liveModeName], canvas = document.getElementById('liveCanvas');
+        const old = liveDec instanceof RainDecoder ? liveDec : null;
+        let row = 0;
+        if (old && canvas.width === mode.width && canvas.height === mode.height) {
+            row = Math.min(modeLayout(mode).syncs - 1, Math.floor(old.rowsDone() / modeLayout(mode).rowsPerSync));
+        } else if (old) {
+            // Autre définition : ce qui est déjà affiché est mis à l'échelle
+            const copy = document.createElement('canvas');
+            copy.width = canvas.width; copy.height = canvas.height;
+            copy.getContext('2d').drawImage(canvas, 0, 0);
+            const L = modeLayout(mode);
+            row = Math.min(L.syncs - 1, Math.floor(old.rowsDone() / copy.height * L.syncs));
+            prepareLiveCanvas(mode);
+            liveMainCtx.drawImage(copy, 0, 0, mode.width, mode.height);
+            liveImageData = liveMainCtx.getImageData(0, 0, mode.width, mode.height);
+        } else {
+            prepareLiveCanvas(mode);
+        }
+        const from = old ? old.expected - old.L.firstSyncEnd * liveRx.spm : liveRx.len;
+        liveDec = new RainDecoder(liveRx, liveModeName, Math.max(from, liveRx.base), row, liveImageData.data, clock);
+        liveDec.step();
+        showLiveMode();
+        liveShow();
+    }
+    
+    // Un VIS reconnu donne le mode et le début d'image
     function liveWatchVIS() {
         const track = liveRx.narrow, spm = liveRx.spm;
         const to = track.len - Math.ceil(320 * spm);
@@ -2830,7 +3009,7 @@
         const vis = findVIS(track, Math.max(liveVisFrom, track.base), to, 0, liveLog);
         liveVisFrom = vis ? vis.imageStart : to;
         const name = vis && VIS_TO_MODE[vis.visCode];
-        if (name && liveCandidates().includes(name)) liveSetMode(name, vis.imageStart, vis.shift, 'vis');
+        if (name && liveCandidates().includes(name)) liveSetMode(name, vis.imageStart, vis.shift, 'vis', null);
     }
     
     // Sans VIS : mode reconnu sur les synchros, toutes les 2 s tant qu'il est
@@ -2850,12 +3029,33 @@
         if (rx.len - from < 4 * second) return;
         const d = detectMode(rx, liveCandidates(), from, rx.len, 0);
         if (!d) return;
-        // Même mode déjà en cours : le décodeur se recale lui-même
-        if (liveSource && d.modeName === liveModeName.replace(/nb$/, '')) return;
-        liveSetMode(d.modeName, d.start, 0, 'sync');
+        // Même mode déjà en cours : le défilement suit lui-même la synchro
+        if (liveSource && d.modeName === baseMode(liveModeName)) return;
+        liveSetMode(d.modeName, d.start, 0, 'sync', d.clock);
     }
     
-    // Décodage depuis le début de réception avec le mode courant
+    // STOP : image posée en haut, décodée dans le tampon depuis son début (VIS
+    // ou première synchro). Rien de reconnu : le défilement reste affiché.
+    function livePlace() {
+        if (!liveRx) return;
+        if (!(liveAligned && liveAnchor >= liveRx.base)) {
+            const from = Math.max(liveAnchor, liveRx.base);
+            const d = detectMode(liveRx, [baseMode(liveModeName)], from, liveRx.len, 0);
+            liveAligned = !!d;
+            if (!d) return;
+            liveAnchor = d.start;
+            liveOff = 0;
+        }
+        // Image à peine commencée : la précédente, entière, est posée
+        const L = modeLayout(SSTV_MODES[liveModeName]), half = L.period * L.syncs / 2 * liveRx.spm;
+        if (livePrevious && liveRx.len - liveAnchor < half && livePrevious.start >= liveRx.base) {
+            liveAnchor = livePrevious.start;
+            liveOff = livePrevious.off;
+        }
+        liveRedecode();
+    }
+    
+    // Décodage du tampon avec le mode courant, après STOP
     function liveRedecode() {
         const mode = SSTV_MODES[liveModeName];
         prepareLiveCanvas(mode);
@@ -2866,42 +3066,25 @@
         const aligned = liveAligned && liveAnchor >= liveRx.base, start = Math.max(liveAnchor, liveRx.base);
         liveDec = new ImageDecoder(liveRx, liveModeName, start, liveOff, liveImageData.data,
                                    aligned ? startClock(liveModeName, start, liveRx.spm) : null);
-        // Lecture du tampon sans dessin ; seule la dernière image est dessinée
-        liveDec.quiet = true;
-        liveAdvance(liveState !== 'receiving', true);
-        liveDec.quiet = false;
-        if (liveState === 'receiving' && !liveKeepLast()) liveDec.drawAll();
-        if (liveState !== 'receiving') liveFinalize();
+        liveDec.quiet = true;                  // seule la dernière image est dessinée
+        while (liveDec.step(true)) {
+            if (!liveLastDone || liveDec.measured() >= 8) liveLastDone = liveDec;
+            if (!liveDec.next && liveDec.expected >= liveRx.len) break;   // plus de données : image finie gardée
+            const nd = liveDec.following(liveImageData.data);
+            nd.quiet = true;
+            liveDec = nd;
+        }
+        if (!liveKeepLast()) { liveDec.quiet = false; liveDec.finish(); }
         liveShow();
     }
     
-    // Image en cours sans signal (moins de 8 synchros) après une image
-    // terminée : c'est l'image terminée qui reste affichée
+    // Moins d'une demi-image reçue après une image terminée : c'est l'image
+    // terminée qui reste affichée
     function liveKeepLast() {
-        if (!liveLastDone || liveLastDone === liveDec || (liveDec && liveDec.measured() >= 8)) return false;
+        if (!liveLastDone || liveLastDone === liveDec || (liveDec && liveDec.measured() >= liveDec.L.syncs / 2)) return false;
         liveLastDone.quiet = false;
         liveLastDone.finish();
         return true;
-    }
-    
-    // Avance du décodage sur les données reçues ; images enchaînées
-    function liveAdvance(atEnd, quiet) {
-        while (liveDec && liveDec.step(atEnd)) {
-            if (!liveLastDone || liveDec.measured() >= 8) liveLastDone = liveDec;
-            if (!quiet) liveDec.finish();
-            if (atEnd && !liveDec.next && liveDec.expected >= liveRx.len) break;   // plus de données : image finie gardée
-            const nd = liveDec.following(liveImageData.data);
-            nd.quiet = liveDec.quiet;
-            liveDec = nd;
-        }
-        if (!quiet) liveShow();
-    }
-    
-    // Fin des données (STOP, ou redécodage après STOP)
-    function liveFinalize() {
-        liveAdvance(true);
-        if (!liveKeepLast() && liveDec) liveDec.finish();
-        liveShow();
     }
     
     function liveShow() {
@@ -2910,10 +3093,10 @@
         const done = liveDec ? liveDec.rowsDone() : 0;
         document.getElementById('liveProgressFill').style.width = (done / liveDec?.mode.height * 100 || 0) + '%';
         // Synchro : rapport signal/bruit (pointage, accord), lignes mesurées et prédites
-        const dec = liveDec && liveDec.measured() < 8 && liveState !== 'receiving' && liveLastDone || liveDec;
-        const heard = dec && dec.measured();
-        document.getElementById('liveSync').textContent = !dec ? '' : !heard ? T.sync_search
-            : T.sync_state(dec.snr > 0 ? (10 * Math.log10(dec.snr)).toFixed(0) : '--', heard, dec.n - heard);
+        const dec = liveState !== 'receiving' && liveLastDone && liveDec.measured() < liveDec.L.syncs / 2 ? liveLastDone : liveDec;
+        const heard = dec && dec.measured(), lines = dec && dec.window();
+        document.getElementById('liveSync').textContent = !dec ? '' : heard < 8 || heard < 0.2 * lines ? T.sync_search
+            : T.sync_state(dec.snr > 0 ? (10 * Math.log10(dec.snr)).toFixed(0) : '--', heard, lines);
     }
     
     function showLiveMode() {
@@ -2922,34 +3105,47 @@
         document.getElementById('liveFamily').value = liveFamily;
     }
     
-    // Réception reprise à partir de 'from', mode à reconnaître
+    // Réception reprise à partir de 'from', en haut de l'image, mode à reconnaître
     function liveRestart(from) {
         liveAnchor = from;
         liveAligned = false;
+        livePrevious = null;
         liveOff = 0;
         liveDetectAt = from;
         liveSource = null;
-        liveRedecode();
+        liveDec = null;
+        liveLastDone = null;
+        if (liveState === 'receiving') liveRain(null);
+        else liveRedecode();
     }
     
     // Automatique, ou famille imposée : le mode est recherché dans la famille,
     // d'abord sur ce qui est déjà reçu
     function liveSetFamily(family) {
         liveFamily = family;
-        if (family !== 'auto' && SSTV_MODES[liveModeName].family !== family) liveModeName = FAMILIES[family][0];
+        const change = family !== 'auto' && SSTV_MODES[liveModeName].family !== family;
+        if (change) liveModeName = FAMILIES[family][0];
         liveSource = null;
-        liveRedecode();
-        if (liveRx) liveDetect(true);
+        if (liveState === 'receiving') {
+            if (change) liveRain(null);
+            liveDetect(true);
+        } else if (liveRx) {
+            liveDetect(true);
+            liveRedecode();
+        }
+        showLiveMode();
     }
     
     // Toucher l'image : sous-mode suivant de la famille, imposé jusqu'au
     // prochain VIS (la variante N&B du même mode n'impose rien)
     function liveNextSubMode() {
-        const list = FAMILIES[SSTV_MODES[liveModeName].family], base = k => k.replace(/nb$/, '');
-        const next = list[(list.indexOf(liveModeName) + 1) % list.length];
-        if (base(next) !== base(liveModeName)) liveSource = 'forced';
-        liveModeName = next;
-        liveRedecode();
+        const list = FAMILIES[SSTV_MODES[liveModeName].family], old = baseMode(liveModeName);
+        liveModeName = list[(list.indexOf(liveModeName) + 1) % list.length];
+        const same = baseMode(liveModeName) === old;
+        if (!same) liveSource = 'forced';
+        if (liveState !== 'receiving') liveRedecode();
+        else if (same) { liveDec.setVariant(liveModeName); showLiveMode(); liveShow(); }
+        else liveRain(null);
     }
     
     // ==========================================================================
