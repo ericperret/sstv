@@ -3,64 +3,86 @@
   Purpose  : Overview of the sstv repository (SSTV transmission, reception and diagnosis)
   Author   : Eric PERRET
   Date     : 2026-12-25
-  Version  : 1.9
+  Version  : 2.0
   License  : CC BY-NC 4.0
 -->
 
-# 📻 SSTV
+# 📻 SSTV — the room is no longer an excuse
 
 🇫🇷 [Version française : LISEZMOI.md](LISEZMOI.md)
 
-Slow Scan Television (SSTV) in the browser: encode an image into an audio file, decode a file or live sound, diagnose a recording. Transmission and reception on a single page, plus a standalone diagnostic tool; no library, no installation. Interface in French or English, after the browser.
+> **Unless I am mistaken, the first analogue SSTV decoder that measures the room and corrects its echo live.**
+> In a web page. On a phone. Without a single library.
 
-▶️ **[Tools home page](https://ericperret.github.io/sstv/index2.html)**
+Slow Scan Television has been sending pictures through sound for more than half a century. All that time, custom has been adamant: echo blurs the picture, use a cable.
 
-| Tool | Launch |
-|---|---|
-| SSTV — transmit (TX) | ▶️ **[sstv_tx_multimode_v4.html#tx](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#tx)** |
-| SSTV — receive a WAV file (RX) | ▶️ **[sstv_tx_multimode_v4.html#rx](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#rx)** |
-| SSTV — receive from the microphone (RX) | ▶️ **[sstv_tx_multimode_v4.html#micro](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#micro)** |
-| SSTV Diagnostic | ▶️ **[sstv_diagnostic.html](https://ericperret.github.io/sstv/sstv_diagnostic.html)** |
+We chose to listen to the room instead.
+
+▶️ **[Transmit](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#tx)** · ▶️ **[Receive](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#rx)** · ▶️ **[Diagnose](https://ericperret.github.io/sstv/sstv_diagnostic.html)**
 
 ---
 
-## Transmission (TX)
+## Proof by adversity
 
-![SSTV multi-mode transmitter v4](screenshot_sstv_tx_multimode_v4.png)
+![Picture received through a microphone, with room echo and air-conditioning noise](photo_rx_echo_clim.png)
+
+*Real microphone reception: room echo, air conditioning running. No cable was harmed in the making of this picture.*
+
+## The principle, for mere mortals
+
+1. **The transmitter introduces itself.** Before the picture, it plays twice 5 s of a white noise the receiver knows by heart, 5 s apart.
+2. **The receiver examines the room.** It compares what it hears with what was sent and derives the room response: reverberation, share of direct sound, clock error. Either of the two passes is enough.
+3. **The room vanishes.** A 330 ms filter brings the echoes back in phase with the direct sound, then runs live on the whole picture.
+4. **Nothing is thrown away.** We listen, we process. We do not filter upstream to make life easier downstream.
+
+The VIS code and the picture that follow remain strictly standard.
+
+## And if nobody measured the room?
+
+The **🧠 Find the room** button derives it, after STOP, from the picture itself: no measurement signal, a computation spread over every processor core, a picture that improves at each step. Robot36 only, modesty having some rights after all.
+
+## A few figures, since one must
+
+| Trial | Result |
+|---|---|
+| Robot36 with room measurement, echo simulated from a real room | 240 sync pulses out of 240 |
+| Same trial, reception started 1, 3 or 7 s late | 240 sync pulses out of 240 |
+| "Find the room" on two real captures, no measurement signal | 113 and 220 sync pulses out of 240, in about 6 s on 2 cores |
+| Libraries used | 0 |
+| Cables recommended | 0 |
+
+## Transmission (TX)
 
 | Feature | Description |
 |---|---|
-| Image | Image loading, scaled to the chosen mode |
-| Modes | Robot36, Robot72, Martin M1 / M2, Scottie S1 / S2, PD90, PD120, PD160, PD180, PD240 (duration shown) |
-| Signal | PCM 16-bit mono 44.1 kHz WAV, sample-accurate timing (Robot36 line = 150.000 ms) |
-| Header | Standard VIS code (start bit, 7 bits, even parity, stop bit), optional 1 s calibration tone at 1,900 Hz |
-| Output | Downloaded WAV file, to be played through a transmitter or a loudspeaker |
+| Modes | Robot36, Robot72, Martin M1 / M2, Scottie S1 / S2, PD90, PD120, PD160, PD180, PD240 |
+| Sequence | 1,900 Hz 1 s, white noise 5 s, pause 5 s, white noise 5 s, VIS, picture |
+| Options | None: the right one is already chosen |
+| Accuracy | Sample-accurate timing (Robot36 line = 150.000 ms) |
+| Output | PCM 16-bit mono 44.1 kHz WAV |
 
 ## Reception (RX)
 
-![SSTV Decoder Ultimate](screenshot_sstv_decoder_ultimate.png)
-
 | Feature | Description |
 |---|---|
-| Sources | WAV file (8 / 16 / 24 / 32-bit or float, mono or stereo, any sample rate), or live audio from the microphone at its native sample rate (smartphone friendly, screen kept awake) |
-| Modes | Recognised automatically by the VIS code, otherwise by the sync pulses, or forced: Robot36 / 72, Martin M1 / M2, Scottie S1 / S2, PD90 to PD240, each with a B&W variant |
-| Synchronisation | Predictive line clock: every line is read at its predicted position, a missing sync does not break the image, an audio gap is realigned; automatic frequency correction (AFC) up to ±250 Hz with VIS, ±100 Hz without |
-| WAV file | Opening a file runs the built-in diagnostic (VIS, sync measurements, clock error, drift, sync deviation and frequency plots) and decodes at once when the mode is known |
-| Microphone | Automatic, or family forced (Robot, Martin, Scottie, PD); reception starts on START; sync signal-to-noise ratio displayed; the last 5 minutes are kept and tapping the image decodes them again in the next sub-mode, even after STOP |
-| Output | PNG export of the decoded image; WAV recording of the microphone capture |
+| Microphone | START, and reception begins; automatic gain on, browser echo cancellation and noise suppression off |
+| WAV as microphone | A recording replayed through the same chain, in real time or eight times faster |
+| Modes | Recognised by the VIS code, otherwise by the sync pulses; family can be forced, never has to be; B&W variant of every mode |
+| Synchronisation | Predictive line clock: a drowned sync does not break the picture, an audio gap is realigned |
+| Room sheet | Echogram, RT60 reverberation time, direct / reverberant ratio, clock error in ppm |
+| Output | PNG picture, WAV recording of the microphone |
 
 ## SSTV Diagnostic
 
 ![SSTV Diagnostic](screenshot_sstv_diagnostic.png)
 
-| Feature | Description |
-|---|---|
-| Input | Any WAV file (8 / 16 / 24 / 32-bit or float, mono or stereo, any sample rate) |
-| Measurements | Standard VIS, all 11 modes, sync pulses measured line by line: line period, clock error (ppm), cumulative drift (ms and pixels), sync duration and frequency |
-| Plots | Sync deviation from nominal timing (a clock error shows as a slope); instantaneous frequency with zoom and A / B measurement on click |
-| Language | French or English, after the browser |
+For those who want to know *why*: sync pulses measured line by line, clock error, drift, instantaneous frequency, on any WAV file.
 
----
+## Our illustrious predecessors
+
+Using a known signal to correct the channel is an old and respectable idea: modems, GSM and analogue television, with its [ghost-canceling reference](https://en.wikipedia.org/wiki/Ghost-canceling_reference), have long relied on it. Someone still had to introduce it to SSTV. Done.
+
+Did we miss prior art? [Open an issue](https://github.com/ericperret/sstv/issues): we enjoy competition.
 
 ## Versions
 
@@ -92,6 +114,7 @@ SSTV is used by radio amateurs to send images over HF / VHF. These tools let you
 | 2026-10-18 | AZS visual identity on all pages (stable and dev/): slate / amber / cyan palette, AZS band linking back to www.azs.fr, system fonts; no functional change; screenshots refreshed |
 | 2026-12-25 | In progress in dev/: decoder 1.13, weak signals: mode recognised without VIS by folding the sync pulses (file and microphone), "Automatic" at the microphone with family or sub-mode forced only if wanted; matched filter on the sync pulse and predictive line clock (missing sync predicted, audio gap realigned); narrow or wide reading band after the signal-to-noise ratio; AFC at the microphone; sync S/N displayed |
 | 2026-12-25 | SSTV 5.0: transmitter 4.4 and decoder 1.13 on a single page, sstv_tx_multimode_v4.html (#tx, #rx, #micro); dev/ folder removed, everything at the root |
+| 2026-12-25 | SSTV 8.1: room echo measured on white noise sent before the picture and corrected live; "Find the room" after STOP, without a measurement signal (Robot36); WAV replayed as microphone; microphone-only reception, transmission without options |
 
 ## License
 

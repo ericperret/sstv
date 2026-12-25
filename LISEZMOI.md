@@ -3,64 +3,86 @@
   Objet    : Présentation du dépôt sstv (émission, réception et diagnostic SSTV)
   Auteur   : Eric PERRET
   Date     : 2026-12-25
-  Version  : 1.9
+  Version  : 2.0
   Licence  : CC BY-NC 4.0
 -->
 
-# 📻 SSTV
+# 📻 SSTV — la pièce n'est plus une excuse
 
 🇬🇧 [English version: README.md](README.md)
 
-Télévision à balayage lent (SSTV) dans le navigateur : émission d'une image en fichier audio, décodage d'un fichier ou du son en direct, diagnostic d'un enregistrement. Émission et réception dans une seule page, plus un outil de diagnostic autonome ; aucune librairie, aucune installation. Interface en français ou en anglais, selon le navigateur.
+> **Sauf erreur de ma part, le premier décodeur SSTV analogique qui mesure la pièce et corrige son écho en direct.**
+> Dans une page web. Sur un téléphone. Sans librairie.
 
-▶️ **[Page d'accueil des outils](https://ericperret.github.io/sstv/index2.html)**
+La télévision à balayage lent transmet des images par le son depuis plus d'un demi-siècle. Tout ce temps, l'usage a été formel : l'écho brouille l'image, prenez un câble.
 
-| Outil | Lancer |
-|---|---|
-| SSTV — émission (TX) | ▶️ **[sstv_tx_multimode_v4.html#tx](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#tx)** |
-| SSTV — réception d'un fichier WAV (RX) | ▶️ **[sstv_tx_multimode_v4.html#rx](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#rx)** |
-| SSTV — réception au micro (RX) | ▶️ **[sstv_tx_multimode_v4.html#micro](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#micro)** |
-| SSTV Diagnostic | ▶️ **[sstv_diagnostic.html](https://ericperret.github.io/sstv/sstv_diagnostic.html)** |
+Nous avons préféré écouter la pièce.
+
+▶️ **[Émettre](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#tx)** · ▶️ **[Recevoir](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#rx)** · ▶️ **[Diagnostiquer](https://ericperret.github.io/sstv/sstv_diagnostic.html)**
 
 ---
 
-## Émission (TX)
+## La preuve par l'adversité
 
-![Émetteur SSTV multi-mode v4](screenshot_sstv_tx_multimode_v4.png)
+![Image reçue au micro, avec l'écho de la pièce et le bruit de la climatisation](photo_rx_echo_clim.png)
+
+*Réception réelle au micro : écho de la pièce et climatisation en marche. Aucun câble n'a été maltraité pendant cette prise de vue.*
+
+## Le principe, exposé aux mortels
+
+1. **L'émetteur se présente.** Avant l'image, il joue deux fois 5 s d'un bruit blanc que le récepteur connaît par cœur, séparées de 5 s de pause.
+2. **Le récepteur ausculte la pièce.** Il compare ce qu'il entend à ce qui a été émis et en déduit la réponse de la pièce : réverbération, part de son direct, écart d'horloge. Un seul des deux passages lui suffit.
+3. **La pièce s'efface.** Un filtre de 330 ms remet les échos en phase avec le son direct, puis s'applique en direct à toute l'image.
+4. **Rien n'est jeté.** On écoute, on traite. On ne filtre pas en amont pour se simplifier la vie en aval.
+
+Le code VIS et l'image qui suivent restent strictement standard.
+
+## Et si personne n'a mesuré la pièce ?
+
+Le bouton **🧠 Retrouver la pièce** la déduit, après STOP, de l'image elle-même : aucun signal de mesure, un calcul réparti sur tous les cœurs du processeur, une image qui s'améliore à chaque progrès. Robot36 seulement, la modestie ayant tout de même ses droits.
+
+## Quelques chiffres, puisqu'il en faut
+
+| Épreuve | Résultat |
+|---|---|
+| Robot36 avec mesure de la pièce, écho simulé d'après une pièce réelle | 240 synchros sur 240 |
+| Même épreuve, réception lancée avec 1, 3 ou 7 s de retard | 240 synchros sur 240 |
+| « Retrouver la pièce » sur deux captures réelles, sans mesure | 113 et 220 synchros sur 240, en 6 s environ sur 2 cœurs |
+| Librairies utilisées | 0 |
+| Câbles recommandés | 0 |
+
+## Émission (TX)
 
 | Fonction | Description |
 |---|---|
-| Image | Chargement d'une image, mise à l'échelle du mode choisi |
-| Modes | Robot36, Robot72, Martin M1 / M2, Scottie S1 / S2, PD90, PD120, PD160, PD180, PD240 (durée affichée) |
-| Signal | WAV PCM 16 bits mono 44,1 kHz, temps exact à l'échantillon (ligne Robot36 = 150,000 ms) |
-| En-tête | Code VIS normalisé (bit de start, 7 bits, parité paire, bit de stop), mire de calibration 1 s à 1 900 Hz en option |
-| Sortie | Fichier WAV téléchargé, à diffuser par un émetteur ou un haut-parleur |
+| Modes | Robot36, Robot72, Martin M1 / M2, Scottie S1 / S2, PD90, PD120, PD160, PD180, PD240 |
+| Séquence | 1 900 Hz 1 s, bruit blanc 5 s, pause 5 s, bruit blanc 5 s, VIS, image |
+| Options | Aucune : la bonne est déjà choisie |
+| Précision | Temps exact à l'échantillon (ligne Robot36 = 150,000 ms) |
+| Sortie | WAV PCM 16 bits mono 44,1 kHz |
 
 ## Réception (RX)
 
-![SSTV Decoder Ultimate](screenshot_sstv_decoder_ultimate.png)
-
 | Fonction | Description |
 |---|---|
-| Sources | Fichier WAV (8 / 16 / 24 / 32 bits ou flottant, mono ou stéréo, toute fréquence d'échantillonnage), ou micro en direct à sa fréquence native (adapté au téléphone, écran maintenu allumé) |
-| Modes | Reconnus automatiquement au code VIS, sinon aux synchros, ou imposés : Robot36 / 72, Martin M1 / M2, Scottie S1 / S2, PD90 à PD240, chacun avec sa variante N&B |
-| Synchronisation | Horloge de ligne prédictive : chaque ligne est lue à sa position prédite, une synchro manquante ne casse pas l'image, une coupure du son est recalée ; correction de fréquence automatique (AFC) jusqu'à ±250 Hz avec VIS, ±100 Hz sans |
-| Fichier WAV | Ouvrir un fichier lance le diagnostic intégré (VIS, mesures de synchro, écart d'horloge, dérive, tracés des écarts et de la fréquence) et décode aussitôt si le mode est connu |
-| Micro | Automatique, ou famille imposée (Robot, Martin, Scottie, PD) ; réception lancée par START ; rapport signal/bruit des synchros affiché ; les 5 dernières minutes sont gardées, toucher l'image les redécode dans le sous-mode suivant, même après STOP |
-| Sortie | Export PNG de l'image décodée ; enregistrement WAV de la capture micro |
+| Micro | START, et la réception commence ; gain automatique actif, annulation d'écho et réduction de bruit du navigateur coupées |
+| WAV comme au micro | Un enregistrement rejoué dans la même chaîne, en temps réel ou huit fois plus vite |
+| Modes | Reconnus au code VIS, sinon aux synchros ; famille imposable, jamais obligatoire ; variante N&B de chaque mode |
+| Synchronisation | Horloge de ligne prédictive : une synchro noyée ne casse pas l'image, une coupure du son est recalée |
+| Fiche de la pièce | Échogramme, durée de réverbération RT60, rapport direct / réverbéré, écart d'horloge en ppm |
+| Sortie | Image PNG, capture du micro en WAV |
 
 ## SSTV Diagnostic
 
 ![SSTV Diagnostic](screenshot_sstv_diagnostic.png)
 
-| Fonction | Description |
-|---|---|
-| Entrée | Tout fichier WAV (8 / 16 / 24 / 32 bits ou flottant, mono ou stéréo, toute fréquence d'échantillonnage) |
-| Mesures | VIS normalisé, les 11 modes, synchros mesurées ligne par ligne : période de ligne, écart d'horloge (ppm), dérive cumulée (ms et pixels), durée et fréquence de synchro |
-| Tracés | Écart des synchros au rythme nominal (une horloge fausse donne une pente) ; fréquence instantanée avec zoom et mesure A / B au clic |
-| Langue | Français ou anglais, selon le navigateur |
+Pour ceux qui veulent savoir *pourquoi* : synchros mesurées ligne par ligne, écart d'horloge, dérive, fréquence instantanée, sur tout fichier WAV.
 
----
+## Nos illustres prédécesseurs
+
+L'idée d'un signal connu pour corriger le canal est ancienne et respectable : les modems, le GSM et la télévision analogique, avec sa [référence anti-fantôme](https://en.wikipedia.org/wiki/Ghost-canceling_reference), l'emploient depuis longtemps. Il restait à la présenter à la SSTV. C'est fait.
+
+Une antériorité nous aurait échappé ? [Ouvrez un ticket](https://github.com/ericperret/sstv/issues) : nous aimons la concurrence.
 
 ## Versions
 
@@ -92,6 +114,7 @@ La SSTV sert aux radioamateurs pour transmettre des images en HF / VHF. Ces outi
 | 2026-10-18 | Charte graphique AZS sur toutes les pages (stable et dev/) : palette ardoise / ambre / cyan, bandeau AZS avec lien de retour vers www.azs.fr, polices système ; aucun changement fonctionnel ; captures refaites |
 | 2026-12-25 | En cours dans dev/ : décodeur 1.13, signal faible : mode reconnu sans VIS par repliement des synchros (fichier et micro), « Automatique » au micro, famille ou sous-mode imposés seulement au besoin ; filtre adapté sur la synchro et horloge de ligne prédictive (synchro manquante prédite, coupure du son recalée) ; lecture en bande étroite ou large selon le rapport signal/bruit ; AFC au micro ; S/B des synchros affiché |
 | 2026-12-25 | SSTV 5.0 : émetteur 4.4 et décodeur 1.13 réunis dans une seule page, sstv_tx_multimode_v4.html (#tx, #rx, #micro) ; dossier dev/ supprimé, tout à la racine |
+| 2026-12-25 | SSTV 8.1 : écho de la pièce mesuré sur un bruit blanc émis avant l'image et corrigé en direct ; « Retrouver la pièce » après STOP, sans signal de mesure (Robot36) ; relecture d'un WAV comme au micro ; réception au micro seule, émission sans option |
 
 ## Licence
 
