@@ -6,7 +6,7 @@
                WAV (TX), décodage du micro en direct ou d'un WAV rejoué comme
                au micro (RX) ; modes Robot, Martin, Scottie, PD
   Auteur     : Eric PERRET
-  Version    : 8.1
+  Version    : 8.3
   Date       : 2026-12-25
   Plateforme : HTML / CSS / JavaScript, Web Audio, fichier unique, aucune librairie
   Adresses   : #tx émission, #rx réception
@@ -54,6 +54,10 @@
                      de l'image, STOP sur la ligne des commandes ; émission
                      sans option : 1900 Hz 1 s, bruit blanc 5 s, pause 5 s,
                      bruit blanc 5 s, VIS, image
+    8.2 (2026-12-25) émission, tous les modes : un bruit blanc avant l'image,
+                     l'autre après, au lieu de deux avant
+    8.3 (2026-12-25) « Émettre » : signal joué directement au haut-parleur ;
+                     une réception en cours s'arrête pendant l'émission
   Historique de l'émetteur :
     4.0 (2026-01-17) version initiale multi-mode
     4.1 (2026-10-17) VIS conforme (bit de start, 7 bits, parité paire) ;
@@ -155,7 +159,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SSTV v8.1</title>
+    <title>SSTV v8.3</title>
     <style>
         body {
             font-family: 'Consolas', 'Monaco', monospace;
@@ -406,6 +410,7 @@
         <div class="control-group">
             <h3 data-t="tx_h_encode"></h3>
             <button id="txEncodeBtn" class="primary" disabled data-t="tx_encode"></button>
+            <button id="txPlayBtn" class="primary" disabled data-t="tx_play"></button>
             <div id="txStatus" class="info" style="display:none;"></div>
             <div id="txError" class="error" style="display:none;"></div>
         </div>
@@ -477,12 +482,12 @@
     const LANG = (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en';
     const TEXT = {
         fr: {
-            title: 'SSTV v8.1',
+            title: 'SSTV v8.3',
             h1: '📡 SSTV — émission et réception',
-            subtitle: 'Version 8.1 — Robot, Martin, Scottie, PD',
+            subtitle: 'Version 8.3 — Robot, Martin, Scottie, PD',
             tab_tx: '📤 TX', tab_rx: '📥 RX',
             tx_h_image: '1. Charger une image', tx_h_mode: '2. Mode SSTV', tx_h_encode: '3. Encoder et télécharger',
-            tx_encode: '🎵 Encoder en SSTV',
+            tx_encode: '🎵 Encoder en SSTV', tx_play: '▶ Émettre', tx_stop: (t, d) => `■ Arrêter (${t} / ${d} s)`,
             tx_mode_info: (w, h, c, t) => `Résolution : ${w}×${h} | Couleur : ${c} | Durée : ~${t} s`,
             tx_loaded: (w, h, mw, mh) => `Image chargée : ${w}×${h} → ${mw}×${mh}`,
             tx_encoding: name => `Encodage ${name}…`,
@@ -521,12 +526,12 @@
             sync_state: (snr, m, n) => `Synchro : S/B ${snr} dB, ${m} lignes mesurées sur ${n}`,
         },
         en: {
-            title: 'SSTV v8.1',
+            title: 'SSTV v8.3',
             h1: '📡 SSTV — transmit and receive',
-            subtitle: 'Version 8.1 — Robot, Martin, Scottie, PD',
+            subtitle: 'Version 8.3 — Robot, Martin, Scottie, PD',
             tab_tx: '📤 TX', tab_rx: '📥 RX',
             tx_h_image: '1. Load an image', tx_h_mode: '2. SSTV mode', tx_h_encode: '3. Encode and download',
-            tx_encode: '🎵 Encode to SSTV',
+            tx_encode: '🎵 Encode to SSTV', tx_play: '▶ Transmit', tx_stop: (t, d) => `■ Stop (${t} / ${d} s)`,
             tx_mode_info: (w, h, c, t) => `Resolution: ${w}×${h} | Colour: ${c} | Duration: ~${t} s`,
             tx_loaded: (w, h, mw, mh) => `Image loaded: ${w}×${h} → ${mw}×${mh}`,
             tx_encoding: name => `Encoding ${name}…`,
@@ -994,7 +999,6 @@
     const ROOM_CENTER = 1750;
     const ROOM_FILTER_MS = 330;               // longueur du filtre correcteur
     const ROOM_RESPONSE_MS = 400;             // longueur de la réponse mesurée
-    const ROOM_PAUSE_MS = 5000;               // entre les deux passages
     
     // Signaux de mesure : une fréquence par milliseconde, enveloppe constante
     const ROOM_SIGNALS = (() => {
@@ -1013,17 +1017,7 @@
         return { sweep, noise: noise(5000, 7654321), short: noise(2000, 20261225) };
     })();
     
-    // Deux passages identiques séparés d'une pause : chacun suffit au récepteur,
-    // le premier laisse le temps de lancer la lecture et la réception
-    function writeRoomMeasure(w, name) {
-        writeRoomSignal(w, name);
-        if (name === 'short') return;
-        w.t += ROOM_PAUSE_MS;
-        w.n = Math.round(w.t * w.fs / 1000);
-        w.reserve(w.n);
-        writeRoomSignal(w, name);
-    }
-    
+    // Émis une fois avant l'image et une fois après
     function writeRoomSignal(w, name) {
         const tones = ROOM_SIGNALS[name], end = Math.round((w.t + tones.length) * w.fs / 1000);
         const x = roomWave(tones, w.fs, 1, end - w.n);
@@ -1411,8 +1405,7 @@
             const rx = new RoomReceiver(filter, fs, this.seconds, from / fs * 1000);
             rx.process(this.re.slice(Math.max(0, cut - L), cut), this.im.slice(Math.max(0, cut - L), cut), true);
             rx.process(this.re.slice(cut), this.im.slice(cut));
-            this.output = rx;
-            this.onReady(rx);
+            if (this.onReady(rx) !== false) this.output = rx;
         };
         this.busy = true;
         if (wait) { done(learnRoom(job)); return; }
@@ -2620,6 +2613,7 @@
     
     document.getElementById('txImageInput').addEventListener('change', handleImageSelect);
     document.getElementById('txEncodeBtn').addEventListener('click', handleEncode);
+    document.getElementById('txPlayBtn').addEventListener('click', togglePlay);
     document.getElementById('txMode').addEventListener('change', () => { updateModeInfo(); if (txSource) fitImage(); });
     updateModeInfo();
     
@@ -2649,6 +2643,7 @@
                 txSource = img;
                 fitImage();
                 document.getElementById('txEncodeBtn').disabled = false;
+                document.getElementById('txPlayBtn').disabled = false;
             };
             img.src = e.target.result;
         };
@@ -2915,15 +2910,18 @@
         const write = { robot36: writeRobotLines, robot72: writeRobotFullLines, martin: writeMartinLines,
                         scottie: writeScottieLines, pd: writePDLines }[mode.lineSequence];
         if (options.includeCalibration) w.tone(FREQ.VIS_LEADER, 1000);
-        if (options.room) writeRoomMeasure(w, options.room);
+        if (options.room) writeRoomSignal(w, options.room);
         if (options.includeVIS) writeVIS(w, mode.visCode);
         write(w, colorData, mode);
+        if (options.room) writeRoomSignal(w, options.room);
         return w.samples();
     }
     
     // ==========================================================================
     // ÉMISSION : ENCODAGE
     // ==========================================================================
+    
+    const TX_OPTIONS = { includeVIS: true, includeCalibration: true, room: 'noise' };
     
     function handleEncode() {
         if (!txPixels) return;
@@ -2938,7 +2936,7 @@
         
         setTimeout(() => {                    // laisse le message s'afficher
             try {
-                const samples = encodeSignal(txPixels, modeName, { includeVIS: true, includeCalibration: true, room: 'noise' });
+                const samples = encodeSignal(txPixels, modeName, TX_OPTIONS);
                 const blob = new Blob([wavBuffer([samples], samples.length, SAMPLE_RATE)], { type: 'audio/wav' });
                 downloadBlob(blob, `sstv_${modeName}_${Date.now()}.wav`);
                 status.textContent = T.tx_done((samples.length / SAMPLE_RATE).toFixed(1), Math.round(blob.size / 1024));
@@ -2951,6 +2949,54 @@
                 btn.disabled = false;
             }
         }, 50);
+    }
+    
+    // ==========================================================================
+    // ÉMISSION : HAUT-PARLEUR
+    // Même signal que le WAV, joué par le navigateur
+    // ==========================================================================
+    
+    let txPlay = null;                        // émission en cours : { context, timer }
+    
+    async function togglePlay() {
+        if (txPlay) { stopPlay(); return; }
+        if (!txPixels) return;
+        if (liveState === 'receiving') stopLiveAudio();      // la page se décoderait elle-même
+        const button = document.getElementById('txPlayBtn'), error = document.getElementById('txError');
+        error.style.display = 'none';
+        const play = txPlay = { context: null, timer: null };
+        try {
+            const context = play.context = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
+            const samples = encodeSignal(txPixels, document.getElementById('txMode').value, TX_OPTIONS);
+            const buffer = context.createBuffer(1, samples.length, SAMPLE_RATE), source = context.createBufferSource();
+            buffer.getChannelData(0).set(samples);
+            source.buffer = buffer;
+            source.connect(context.destination);
+            source.onended = () => { if (txPlay === play) stopPlay(); };
+            await context.resume();
+            if (txPlay !== play) return;
+            const start = context.currentTime + 0.1;
+            source.start(start);
+            const show = () => {
+                button.textContent = T.tx_stop(Math.floor(Math.max(0, context.currentTime - start)), Math.round(buffer.duration));
+            };
+            play.timer = setInterval(show, 250);
+            show();
+            requestWakeLock();
+        } catch (err) {
+            console.error(err);
+            if (txPlay === play) stopPlay();
+            error.style.display = 'block';
+            error.textContent = T.tx_error + err.message;
+        }
+    }
+    
+    function stopPlay() {
+        clearInterval(txPlay.timer);
+        if (txPlay.context) txPlay.context.close();
+        txPlay = null;
+        if (liveWakeLock) { liveWakeLock.release(); liveWakeLock = null; }
+        document.getElementById('txPlayBtn').textContent = T.tx_play;
     }
     
     // ==========================================================================
@@ -3141,6 +3187,9 @@
     // fin de la mesure ; null : son direct, rien à corriger
     function liveCorrected(rx) {
         if (liveState !== 'receiving') return;
+        // Bruit blanc de fin : l'image reçue est gardée
+        const L = modeLayout(SSTV_MODES[liveModeName]), start = liveRx.originMs + liveAnchor / liveRx.spm;
+        if (rx && liveAligned && rx.originMs - start < L.period * L.syncs + 8000) return false;
         liveRoomText = rx ? T.room_ok((10 * Math.log10(rx.error)).toFixed(0)) : T.room_none;
         showRoom('liveRoomSheet', rx);
         if (!rx) return;
