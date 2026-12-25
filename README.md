@@ -1,9 +1,9 @@
 <!--
   Name     : README.md
-  Purpose  : Overview of the sstv repository (SSTV transmission, reception and diagnosis)
+  Purpose  : Overview of the sstv repository (SSTV transmission and reception)
   Author   : Eric PERRET
   Date     : 2026-12-25
-  Version  : 2.0
+  Version  : 2.1
   License  : CC BY-NC 4.0
 -->
 
@@ -18,7 +18,7 @@ Slow Scan Television has been sending pictures through sound for more than half 
 
 We chose to listen to the room instead.
 
-▶️ **[Transmit](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#tx)** · ▶️ **[Receive](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#rx)** · ▶️ **[Diagnose](https://ericperret.github.io/sstv/sstv_diagnostic.html)**
+▶️ **[Transmit](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#tx)** · ▶️ **[Receive](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#rx)**
 
 ---
 
@@ -53,6 +53,8 @@ The **🧠 Find the room** button derives it, after STOP, from the picture itsel
 
 ## Transmission (TX)
 
+![TX tab, version 8.1](screenshot_sstv_tx_8.1.png)
+
 | Feature | Description |
 |---|---|
 | Modes | Robot36, Robot72, Martin M1 / M2, Scottie S1 / S2, PD90, PD120, PD160, PD180, PD240 |
@@ -63,6 +65,8 @@ The **🧠 Find the room** button derives it, after STOP, from the picture itsel
 
 ## Reception (RX)
 
+![RX tab, version 8.1: simulated echo, measured then corrected](screenshot_sstv_rx_8.1.png)
+
 | Feature | Description |
 |---|---|
 | Microphone | START, and reception begins; automatic gain on, browser echo cancellation and noise suppression off |
@@ -71,12 +75,6 @@ The **🧠 Find the room** button derives it, after STOP, from the picture itsel
 | Synchronisation | Predictive line clock: a drowned sync does not break the picture, an audio gap is realigned |
 | Room sheet | Echogram, RT60 reverberation time, direct / reverberant ratio, clock error in ppm |
 | Output | PNG picture, WAV recording of the microphone |
-
-## SSTV Diagnostic
-
-![SSTV Diagnostic](screenshot_sstv_diagnostic.png)
-
-For those who want to know *why*: sync pulses measured line by line, clock error, drift, instantaneous frequency, on any WAV file.
 
 ## Our illustrious predecessors
 

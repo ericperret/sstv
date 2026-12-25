@@ -1,9 +1,9 @@
 <!--
   Nom      : LISEZMOI.md
-  Objet    : Présentation du dépôt sstv (émission, réception et diagnostic SSTV)
+  Objet    : Présentation du dépôt sstv (émission et réception SSTV)
   Auteur   : Eric PERRET
   Date     : 2026-12-25
-  Version  : 2.0
+  Version  : 2.1
   Licence  : CC BY-NC 4.0
 -->
 
@@ -18,7 +18,7 @@ La télévision à balayage lent transmet des images par le son depuis plus d'un
 
 Nous avons préféré écouter la pièce.
 
-▶️ **[Émettre](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#tx)** · ▶️ **[Recevoir](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#rx)** · ▶️ **[Diagnostiquer](https://ericperret.github.io/sstv/sstv_diagnostic.html)**
+▶️ **[Émettre](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#tx)** · ▶️ **[Recevoir](https://ericperret.github.io/sstv/sstv_tx_multimode_v4.html#rx)**
 
 ---
 
@@ -53,6 +53,8 @@ Le bouton **🧠 Retrouver la pièce** la déduit, après STOP, de l'image elle-
 
 ## Émission (TX)
 
+![Onglet TX, version 8.1](screenshot_sstv_tx_8.1.png)
+
 | Fonction | Description |
 |---|---|
 | Modes | Robot36, Robot72, Martin M1 / M2, Scottie S1 / S2, PD90, PD120, PD160, PD180, PD240 |
@@ -63,6 +65,8 @@ Le bouton **🧠 Retrouver la pièce** la déduit, après STOP, de l'image elle-
 
 ## Réception (RX)
 
+![Onglet RX, version 8.1 : écho simulé, mesuré puis corrigé](screenshot_sstv_rx_8.1.png)
+
 | Fonction | Description |
 |---|---|
 | Micro | START, et la réception commence ; gain automatique actif, annulation d'écho et réduction de bruit du navigateur coupées |
@@ -71,12 +75,6 @@ Le bouton **🧠 Retrouver la pièce** la déduit, après STOP, de l'image elle-
 | Synchronisation | Horloge de ligne prédictive : une synchro noyée ne casse pas l'image, une coupure du son est recalée |
 | Fiche de la pièce | Échogramme, durée de réverbération RT60, rapport direct / réverbéré, écart d'horloge en ppm |
 | Sortie | Image PNG, capture du micro en WAV |
-
-## SSTV Diagnostic
-
-![SSTV Diagnostic](screenshot_sstv_diagnostic.png)
-
-Pour ceux qui veulent savoir *pourquoi* : synchros mesurées ligne par ligne, écart d'horloge, dérive, fréquence instantanée, sur tout fichier WAV.
 
 ## Nos illustres prédécesseurs
 
