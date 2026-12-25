@@ -3,7 +3,7 @@
   Purpose  : Overview of the sstv repository (SSTV transmission and reception)
   Author   : Eric PERRET
   Date     : 2026-12-25
-  Version  : 2.1
+  Version  : 2.2
   License  : CC BY-NC 4.0
 -->
 
@@ -30,12 +30,13 @@ We chose to listen to the room instead.
 
 ## The principle, for mere mortals
 
-1. **The transmitter introduces itself.** Before the picture, it plays twice 5 s of a white noise the receiver knows by heart, 5 s apart.
-2. **The receiver examines the room.** It compares what it hears with what was sent and derives the room response: reverberation, share of direct sound, clock error. Either of the two passes is enough.
+1. **The transmitter introduces itself.** It plays 5 s of a white noise the receiver knows by heart, once before the picture, once after.
+2. **The receiver examines the room.** It compares what it hears with what was sent and derives the room response: reverberation, share of direct sound, clock error.
 3. **The room vanishes.** A 330 ms filter brings the echoes back in phase with the direct sound, then runs live on the whole picture.
-4. **Nothing is thrown away.** We listen, we process. We do not filter upstream to make life easier downstream.
+4. **The second noise has the last word.** In Robot36 it closes the picture, which is processed again with both measurements, sliding from one to the other from top to bottom, because hands shake and rooms change. The better version stays. Nothing to touch.
+5. **Nothing is thrown away.** We listen, we process. We do not filter upstream to make life easier downstream.
 
-The VIS code and the picture that follow remain strictly standard.
+Between the two noises, the VIS code and the picture remain strictly standard.
 
 ## And if nobody measured the room?
 
@@ -45,9 +46,10 @@ The **🧠 Find the room** button derives it, after STOP, from the picture itsel
 
 | Trial | Result |
 |---|---|
-| Robot36 with room measurement, echo simulated from a real room | 240 sync pulses out of 240 |
-| Same trial, reception started 1, 3 or 7 s late | 240 sync pulses out of 240 |
+| Real capture, phone held in a trembling hand, closing noise | Sync signal-to-noise ratio raised from 6 to 11 dB |
+| The same, reception started in mid-picture | Received part corrected and put back in its place |
 | "Find the room" on two real captures, no measurement signal | 113 and 220 sync pulses out of 240, in about 6 s on 2 cores |
+| Gestures needed during reception | 0 |
 | Libraries used | 0 |
 | Cables recommended | 0 |
 
@@ -58,10 +60,10 @@ The **🧠 Find the room** button derives it, after STOP, from the picture itsel
 | Feature | Description |
 |---|---|
 | Modes | Robot36, Robot72, Martin M1 / M2, Scottie S1 / S2, PD90, PD120, PD160, PD180, PD240 |
-| Sequence | 1,900 Hz 1 s, white noise 5 s, pause 5 s, white noise 5 s, VIS, picture |
+| Sequence | 1,900 Hz 1 s, white noise 5 s, VIS, picture, white noise 5 s |
 | Options | None: the right one is already chosen |
 | Accuracy | Sample-accurate timing (Robot36 line = 150.000 ms) |
-| Output | PCM 16-bit mono 44.1 kHz WAV |
+| Output | "Transmit": straight to the loudspeaker; or PCM 16-bit mono 44.1 kHz WAV |
 
 ## Reception (RX)
 
@@ -74,7 +76,8 @@ The **🧠 Find the room** button derives it, after STOP, from the picture itsel
 | Modes | Recognised by the VIS code, otherwise by the sync pulses; family can be forced, never has to be; B&W variant of every mode |
 | Synchronisation | Predictive line clock: a drowned sync does not break the picture, an audio gap is realigned |
 | Room sheet | Echogram, RT60 reverberation time, direct / reverberant ratio, clock error in ppm |
-| Output | PNG picture, WAV recording of the microphone |
+| Received pictures | Stored as thumbnails as they arrive, in every mode, kept 24 h in the browser |
+| Output | "Save PNG" for those that deserve it; WAV recording of the microphone |
 
 ## Our illustrious predecessors
 
@@ -113,6 +116,7 @@ SSTV is used by radio amateurs to send images over HF / VHF. These tools let you
 | 2026-12-25 | In progress in dev/: decoder 1.13, weak signals: mode recognised without VIS by folding the sync pulses (file and microphone), "Automatic" at the microphone with family or sub-mode forced only if wanted; matched filter on the sync pulse and predictive line clock (missing sync predicted, audio gap realigned); narrow or wide reading band after the signal-to-noise ratio; AFC at the microphone; sync S/N displayed |
 | 2026-12-25 | SSTV 5.0: transmitter 4.4 and decoder 1.13 on a single page, sstv_tx_multimode_v4.html (#tx, #rx, #micro); dev/ folder removed, everything at the root |
 | 2026-12-25 | SSTV 8.1: room echo measured on white noise sent before the picture and corrected live; "Find the room" after STOP, without a measurement signal (Robot36); WAV replayed as microphone; microphone-only reception, transmission without options |
+| 2026-12-25 | SSTV 8.6: one white noise before the picture and one after; in Robot36 the second closes the picture and corrects it unattended; transmission straight to the loudspeaker; received pictures as thumbnails, kept 24 h |
 
 ## License
 

@@ -3,7 +3,7 @@
   Objet    : Présentation du dépôt sstv (émission et réception SSTV)
   Auteur   : Eric PERRET
   Date     : 2026-12-25
-  Version  : 2.1
+  Version  : 2.2
   Licence  : CC BY-NC 4.0
 -->
 
@@ -30,12 +30,13 @@ Nous avons préféré écouter la pièce.
 
 ## Le principe, exposé aux mortels
 
-1. **L'émetteur se présente.** Avant l'image, il joue deux fois 5 s d'un bruit blanc que le récepteur connaît par cœur, séparées de 5 s de pause.
-2. **Le récepteur ausculte la pièce.** Il compare ce qu'il entend à ce qui a été émis et en déduit la réponse de la pièce : réverbération, part de son direct, écart d'horloge. Un seul des deux passages lui suffit.
+1. **L'émetteur se présente.** Il joue 5 s d'un bruit blanc que le récepteur connaît par cœur, une fois avant l'image, une fois après.
+2. **Le récepteur ausculte la pièce.** Il compare ce qu'il entend à ce qui a été émis et en déduit la réponse de la pièce : réverbération, part de son direct, écart d'horloge.
 3. **La pièce s'efface.** Un filtre de 330 ms remet les échos en phase avec le son direct, puis s'applique en direct à toute l'image.
-4. **Rien n'est jeté.** On écoute, on traite. On ne filtre pas en amont pour se simplifier la vie en aval.
+4. **Le second bruit a le dernier mot.** En Robot36, il clôt l'image : elle est reprise avec les deux mesures, en passant de l'une à l'autre du haut vers le bas, car une main tremble et une pièce change. La meilleure version reste. Sans toucher à rien.
+5. **Rien n'est jeté.** On écoute, on traite. On ne filtre pas en amont pour se simplifier la vie en aval.
 
-Le code VIS et l'image qui suivent restent strictement standard.
+Entre les deux bruits, le code VIS et l'image restent strictement standard.
 
 ## Et si personne n'a mesuré la pièce ?
 
@@ -45,9 +46,10 @@ Le bouton **🧠 Retrouver la pièce** la déduit, après STOP, de l'image elle-
 
 | Épreuve | Résultat |
 |---|---|
-| Robot36 avec mesure de la pièce, écho simulé d'après une pièce réelle | 240 synchros sur 240 |
-| Même épreuve, réception lancée avec 1, 3 ou 7 s de retard | 240 synchros sur 240 |
+| Capture réelle, téléphone tenu d'une main tremblante, bruit de fin | Signal / bruit des synchros porté de 6 à 11 dB |
+| La même, réception commencée en pleine image | Partie reçue corrigée et remise à sa place |
 | « Retrouver la pièce » sur deux captures réelles, sans mesure | 113 et 220 synchros sur 240, en 6 s environ sur 2 cœurs |
+| Gestes nécessaires pendant la réception | 0 |
 | Librairies utilisées | 0 |
 | Câbles recommandés | 0 |
 
@@ -58,10 +60,10 @@ Le bouton **🧠 Retrouver la pièce** la déduit, après STOP, de l'image elle-
 | Fonction | Description |
 |---|---|
 | Modes | Robot36, Robot72, Martin M1 / M2, Scottie S1 / S2, PD90, PD120, PD160, PD180, PD240 |
-| Séquence | 1 900 Hz 1 s, bruit blanc 5 s, pause 5 s, bruit blanc 5 s, VIS, image |
+| Séquence | 1 900 Hz 1 s, bruit blanc 5 s, VIS, image, bruit blanc 5 s |
 | Options | Aucune : la bonne est déjà choisie |
 | Précision | Temps exact à l'échantillon (ligne Robot36 = 150,000 ms) |
-| Sortie | WAV PCM 16 bits mono 44,1 kHz |
+| Sortie | « Émettre » : directement au haut-parleur ; ou WAV PCM 16 bits mono 44,1 kHz |
 
 ## Réception (RX)
 
@@ -74,7 +76,8 @@ Le bouton **🧠 Retrouver la pièce** la déduit, après STOP, de l'image elle-
 | Modes | Reconnus au code VIS, sinon aux synchros ; famille imposable, jamais obligatoire ; variante N&B de chaque mode |
 | Synchronisation | Horloge de ligne prédictive : une synchro noyée ne casse pas l'image, une coupure du son est recalée |
 | Fiche de la pièce | Échogramme, durée de réverbération RT60, rapport direct / réverbéré, écart d'horloge en ppm |
-| Sortie | Image PNG, capture du micro en WAV |
+| Images reçues | Rangées en vignettes au fil de l'eau, dans tous les modes, gardées 24 h dans le navigateur |
+| Sortie | « Sauvegarder PNG » pour celles qui le méritent ; capture du micro en WAV |
 
 ## Nos illustres prédécesseurs
 
@@ -113,6 +116,7 @@ La SSTV sert aux radioamateurs pour transmettre des images en HF / VHF. Ces outi
 | 2026-12-25 | En cours dans dev/ : décodeur 1.13, signal faible : mode reconnu sans VIS par repliement des synchros (fichier et micro), « Automatique » au micro, famille ou sous-mode imposés seulement au besoin ; filtre adapté sur la synchro et horloge de ligne prédictive (synchro manquante prédite, coupure du son recalée) ; lecture en bande étroite ou large selon le rapport signal/bruit ; AFC au micro ; S/B des synchros affiché |
 | 2026-12-25 | SSTV 5.0 : émetteur 4.4 et décodeur 1.13 réunis dans une seule page, sstv_tx_multimode_v4.html (#tx, #rx, #micro) ; dossier dev/ supprimé, tout à la racine |
 | 2026-12-25 | SSTV 8.1 : écho de la pièce mesuré sur un bruit blanc émis avant l'image et corrigé en direct ; « Retrouver la pièce » après STOP, sans signal de mesure (Robot36) ; relecture d'un WAV comme au micro ; réception au micro seule, émission sans option |
+| 2026-12-25 | SSTV 8.6 : un bruit blanc avant l'image et un après ; en Robot36, le second clôt l'image et la corrige sans intervention ; émission directe au haut-parleur ; images reçues en vignettes, gardées 24 h |
 
 ## Licence
 

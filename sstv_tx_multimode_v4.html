@@ -6,7 +6,7 @@
                WAV (TX), décodage du micro en direct ou d'un WAV rejoué comme
                au micro (RX) ; modes Robot, Martin, Scottie, PD
   Auteur     : Eric PERRET
-  Version    : 8.4
+  Version    : 8.6
   Date       : 2026-12-25
   Plateforme : HTML / CSS / JavaScript, Web Audio, fichier unique, aucune librairie
   Adresses   : #tx émission, #rx réception
@@ -61,6 +61,9 @@
     8.4 (2026-12-25) Robot36 : le bruit blanc de fin clôt l'image ; elle est
                      corrigée avec les deux mesures de la pièce, la meilleure
                      version reste affichée et l'écoute continue
+    8.6 (2026-12-25) images reçues rangées en vignettes au fil de l'eau, dans
+                     tous les modes, effacées au bout de 24 h ; toucher une
+                     vignette la remet en grand, « Sauvegarder PNG » la garde
   Historique de l'émetteur :
     4.0 (2026-01-17) version initiale multi-mode
     4.1 (2026-10-17) VIS conforme (bit de start, 7 bits, parité paire) ;
@@ -162,7 +165,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SSTV v8.4</title>
+    <title>SSTV v8.6</title>
     <style>
         body {
             font-family: 'Consolas', 'Monaco', monospace;
@@ -374,6 +377,10 @@
         button.primary, button.primary:hover { background: #f0a63a; border-color: #f0a63a; color: #111; }
         button.primary:hover { filter: brightness(1.1); }
         button.primary:disabled, button.primary:disabled:hover { background: #26343e; border-color: #26343e; color: #8fa1ad; filter: none; }
+        .pool { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+        .pool button { margin: 0; padding: 4px; width: 112px; font-size: 11px; font-weight: normal; }
+        .pool button[aria-pressed="true"] { border-color: #f0a63a; color: #f0a63a; }
+        .pool img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #000; margin-bottom: 4px; }
         .mode-info { font-size: 12px; color: #8fa1ad; margin: 5px; }
         @media (max-width: 600px) {
             .tabs a { flex: 1; padding: 12px 6px; text-align: center; font-size: 14px; }
@@ -474,6 +481,11 @@
             </div>
         </div>
         
+        <div class="control-group" id="poolPanel" hidden>
+            <h3 data-t="pool"></h3>
+            <div id="pool" class="pool"></div>
+        </div>
+        
         </div>
     </div>
 
@@ -485,9 +497,9 @@
     const LANG = (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en';
     const TEXT = {
         fr: {
-            title: 'SSTV v8.4',
+            title: 'SSTV v8.6',
             h1: '📡 SSTV — émission et réception',
-            subtitle: 'Version 8.4 — Robot, Martin, Scottie, PD',
+            subtitle: 'Version 8.6 — Robot, Martin, Scottie, PD',
             tab_tx: '📤 TX', tab_rx: '📥 RX',
             tx_h_image: '1. Charger une image', tx_h_mode: '2. Mode SSTV', tx_h_encode: '3. Encoder et télécharger',
             tx_encode: '🎵 Encoder en SSTV', tx_play: '▶ Émettre', tx_stop: (t, d) => `■ Arrêter (${t} / ${d} s)`,
@@ -525,14 +537,15 @@
             find_run: (n, k, s, db, ok) => `Recherche sur ${n} cœurs : ${k} essais, ${s} s, meilleur résidu ${db} dB${ok ? ' ✓' : ''}`,
             find_ok: db => `Pièce retrouvée dans l\'enregistrement, résidu ${db} dB`, find_none: 'Pièce non retrouvée (Robot36 seulement)',
             closed_better: (a, b) => `Image améliorée : S/B ${a} → ${b} dB`, closed_kept: a => `Image gardée : S/B ${a} dB`,
+            pool: 'Images reçues, gardées 24 h',
             agc: 'CAG', no_agc: 'sans CAG', noise_reduction: 'réduction de bruit', echo_cancel: 'annulation d\'écho',
             sync_search: 'Synchro : recherche',
             sync_state: (snr, m, n) => `Synchro : S/B ${snr} dB, ${m} lignes mesurées sur ${n}`,
         },
         en: {
-            title: 'SSTV v8.4',
+            title: 'SSTV v8.6',
             h1: '📡 SSTV — transmit and receive',
-            subtitle: 'Version 8.4 — Robot, Martin, Scottie, PD',
+            subtitle: 'Version 8.6 — Robot, Martin, Scottie, PD',
             tab_tx: '📤 TX', tab_rx: '📥 RX',
             tx_h_image: '1. Load an image', tx_h_mode: '2. SSTV mode', tx_h_encode: '3. Encode and download',
             tx_encode: '🎵 Encode to SSTV', tx_play: '▶ Transmit', tx_stop: (t, d) => `■ Stop (${t} / ${d} s)`,
@@ -570,6 +583,7 @@
             find_run: (n, k, s, db, ok) => `Searching on ${n} cores: ${k} tries, ${s} s, best residue ${db} dB${ok ? ' ✓' : ''}`,
             find_ok: db => `Room found in the recording, residue ${db} dB`, find_none: 'Room not found (Robot36 only)',
             closed_better: (a, b) => `Image improved: S/N ${a} → ${b} dB`, closed_kept: a => `Image kept: S/N ${a} dB`,
+            pool: 'Received images, kept 24 h',
             agc: 'AGC', no_agc: 'no AGC', noise_reduction: 'noise reduction', echo_cancel: 'echo cancellation',
             sync_search: 'Sync: searching',
             sync_state: (snr, m, n) => `Sync: S/N ${snr} dB, ${m} lines measured out of ${n}`,
@@ -3300,7 +3314,17 @@
             liveSource = 'sync';
             showRoom('liveRoomSheet', rx);
             livePlace();
+            poolPlaced();
         });
+    }
+    
+    // Image décodée hors de l'écran, à partir de son début
+    function liveDecode(rx, name, start, off) {
+        const dec = new ImageDecoder(rx, name, start, off, null, startClock(name, start, rx.spm));
+        dec.quiet = true;
+        dec.step(true);
+        dec.finish();
+        return dec;
     }
     
     // Bruit de fin d'un Robot36 : image décodée telle que reçue, puis corrigée ; la
@@ -3315,13 +3339,7 @@
         const found = liveRoom.closing();
         if (!found && !followed) return false;
         const name = baseMode(liveModeName) === 'robot36' ? liveModeName : 'robot36';
-        const decode = (rx, start, off) => {
-            const dec = new ImageDecoder(rx, name, start, off, null, startClock(name, start, rx.spm));
-            dec.quiet = true;
-            dec.step(true);
-            dec.finish();
-            return dec;
-        };
+        const decode = (rx, start, off) => liveDecode(rx, name, start, off);
         const as = followed ? decode(liveRx, liveAnchor, liveOff) : decode(liveRx, (image + place - liveRx.originMs) * liveRx.spm, 0);
         const better = found && decode(found.rx, found.start, 0), worth = d => d.snr * d.measured();
         const improved = !!better && worth(better) > worth(as), dec = improved ? better : as, dB = d => (10 * Math.log10(Math.max(0.1, d.snr))).toFixed(0);
@@ -3339,6 +3357,7 @@
         liveHeld = { dec, off: dec === as && followed ? as.off : 0 };
         liveRoomText = improved ? T.closed_better(dB(as), dB(better)) : T.closed_kept(dB(as));
         showRoom('liveRoomSheet', dec.rx);
+        poolKeep(dec);
         if (liveState !== 'receiving') liveRelease();
         liveShow();
         return true;
@@ -3564,7 +3583,8 @@
         if (liveWakeLock) { liveWakeLock.release(); liveWakeLock = null; }
         setLiveState('idle');
         if (received) {
-            if (liveHeld) { liveRelease(); liveShow(); } else livePlace();
+            poolLeave();
+            if (liveHeld) { liveRelease(); liveShow(); } else { livePlace(); poolPlaced(); }
             liveRoom.finish();
             document.getElementById('liveFindBtn').disabled = liveRoom.all.re.length < 6 * liveRoom.bb.rate;
         }
@@ -3649,6 +3669,7 @@
             liveWatchVIS();
             liveDetect(false);
             liveDec.step();
+            poolCollect(false);
             liveShow();
         }
     }
@@ -3667,6 +3688,7 @@
     // Mode reconnu pendant la réception : le défilement continue dans ce mode,
     // à la même hauteur ; le début d'image est gardé pour la pose après STOP
     function liveSetMode(modeName, start, off, source, clock) {
+        poolCollect(true);
         const same = liveSource !== null && modeName === baseMode(liveModeName);
         livePrevious = same && liveAligned ? { start: liveAnchor, off: liveOff } : null;
         liveAnchor = start;
@@ -3684,6 +3706,7 @@
     
     // Défilement dans le mode courant à partir de maintenant
     function liveRain(clock) {
+        poolLeave();
         if (liveHeld) { liveHeld = null; liveDec = null; liveRoomText = ''; }   // l'image suivante part du haut
         const mode = SSTV_MODES[liveModeName], canvas = document.getElementById('liveCanvas');
         const old = liveDec instanceof RainDecoder ? liveDec : null;
@@ -3809,6 +3832,7 @@
     
     function liveShow() {
         if (!liveMainCtx) return;
+        if (poolShown) return;
         if (liveHeld) {
             liveImageShown(liveHeld.dec);
             return;
@@ -3868,6 +3892,7 @@
     // Toucher l'image : sous-mode suivant de la famille, imposé jusqu'au
     // prochain VIS (la variante N&B du même mode n'impose rien)
     function liveNextSubMode() {
+        if (poolShown) { poolLeave(); return; }
         const list = FAMILIES[SSTV_MODES[liveModeName].family], old = baseMode(liveModeName);
         liveModeName = list[(list.indexOf(liveModeName) + 1) % list.length];
         const same = baseMode(liveModeName) === old;
@@ -3879,10 +3904,141 @@
     }
     
     // ==========================================================================
+    // IMAGES REÇUES : vignettes gardées 24 heures dans le navigateur (IndexedDB),
+    // ou jusqu'à la fermeture de la page s'il refuse le stockage
+    // ==========================================================================
+    
+    const POOL_MS = 24 * 3600 * 1000;
+    const POOL_MIN_LINES = 0.25;              // part de lignes mesurées pour garder une image
+    
+    let poolImages = [];                      // { id (heure de réception), mode, png }, la plus récente en tête
+    let poolLast = null;                      // dernière image rangée : { id, room, ms, span }
+    let poolCollected = null;                 // début de l'image déjà rangée au fil de l'eau
+    let poolShown = null;                     // vignette affichée en grand : son id
+    
+    const poolStore = new Promise(done => {
+        try {
+            const q = indexedDB.open('sstv', 1);
+            q.onupgradeneeded = () => q.result.createObjectStore('images', { keyPath: 'id' });
+            q.onsuccess = () => done(q.result);
+            q.onerror = q.onblocked = () => done(null);
+        } catch (err) {
+            done(null);
+        }
+    });
+    
+    // action(magasin) ; renvoie le résultat de la requête, null si le stockage manque
+    async function poolDo(action) {
+        const db = await poolStore;
+        if (!db) return null;
+        return new Promise(done => {
+            try {
+                const t = db.transaction('images', 'readwrite'), q = action(t.objectStore('images'));
+                t.oncomplete = () => done(q.result);
+                t.onerror = t.onabort = () => done(null);
+            } catch (err) {
+                done(null);
+            }
+        });
+    }
+    
+    // Au-delà de 24 heures : effacées
+    function poolPurge() {
+        const limit = Date.now() - POOL_MS, count = poolImages.length;
+        poolDo(s => s.delete(IDBKeyRange.upperBound(limit)));
+        poolImages = poolImages.filter(i => i.id > limit);
+        if (poolImages.length !== count) poolDraw();
+    }
+    
+    function poolDraw() {
+        const box = document.getElementById('pool');
+        box.textContent = '';
+        for (const { id, mode, png } of poolImages) {
+            const b = document.createElement('button'), img = document.createElement('img'), url = URL.createObjectURL(png);
+            img.onload = () => URL.revokeObjectURL(url);
+            img.src = url;
+            img.alt = '';
+            b.append(img, `${new Date(id).toLocaleTimeString(LANG, { hour: '2-digit', minute: '2-digit' })} ${mode}`);
+            b.setAttribute('aria-pressed', id === poolShown);
+            b.addEventListener('click', () => { if (id === poolShown) poolLeave(); else poolShow(id); });
+            box.appendChild(b);
+        }
+        document.getElementById('poolPanel').hidden = !poolImages.length;
+    }
+    
+    // Image rangée ; une version plus aboutie de la même image remplace la première
+    function poolKeep(dec) {
+        if (dec.measured() < POOL_MIN_LINES * dec.L.syncs) return;
+        const span = dec.L.period * dec.L.syncs, ms = dec.rx.originMs + (dec.start - (dec.rx.delay || 0)) / dec.rx.spm;
+        const again = poolLast && poolLast.room === liveRoom && Math.abs(poolLast.ms - ms) < 0.97 * Math.min(span, poolLast.span);
+        const id = again ? poolLast.id : Math.max(Date.now(), poolLast ? poolLast.id + 1 : 0), mode = dec.mode.name;
+        poolLast = { id, room: liveRoom, ms, span };
+        const canvas = document.createElement('canvas');
+        canvas.width = dec.mode.width;
+        canvas.height = dec.mode.height;
+        const ctx = canvas.getContext('2d'), data = ctx.createImageData(canvas.width, canvas.height);
+        data.data.set(dec.image);
+        ctx.putImageData(data, 0, 0);
+        const version = poolLast;
+        canvas.toBlob(png => {
+            if (!png || (poolLast.id === id && poolLast !== version)) return;     // version remplacée entre-temps
+            poolImages = [{ id, mode, png }, ...poolImages.filter(i => i.id !== id)].sort((a, b) => b.id - a.id);
+            poolDo(s => s.put({ id, mode, png }));
+            poolDraw();
+        }, 'image/png');
+    }
+    
+    // Pendant l'écoute : image rangée dès sa dernière ligne ; 'cut' : interrompue par la suivante
+    function poolCollect(cut) {
+        if (!liveAligned || liveHeld || liveState !== 'receiving') return;
+        const L = modeLayout(SSTV_MODES[liveModeName]), key = liveRx.originMs + ':' + liveAnchor;
+        if (poolCollected === key || (!cut && liveRx.len < liveAnchor + (L.period * L.syncs * 1.0005 + 300) * liveRx.spm)) return;
+        poolCollected = key;
+        poolKeep(liveDecode(liveRx, liveModeName, liveAnchor, liveOff));
+    }
+    
+    // Après STOP : image posée
+    function poolPlaced() {
+        if (!liveAligned || !liveDec || liveDec instanceof RainDecoder) return;
+        poolKeep(liveLastDone && liveDec.measured() < liveDec.L.syncs / 2 ? liveLastDone : liveDec);
+    }
+    
+    // Vignette remise en grand, jusqu'à la prochaine image ou un nouveau toucher
+    async function poolShow(id) {
+        const item = poolImages.find(i => i.id === id), bitmap = await createImageBitmap(item.png), canvas = document.getElementById('liveCanvas');
+        poolShown = id;
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        canvas.getContext('2d').drawImage(bitmap, 0, 0);
+        document.getElementById('liveModeTitle').textContent = `🖼️ ${item.mode}, ${new Date(id).toLocaleString(LANG)}`;
+        poolDraw();
+    }
+    
+    // Retour à la réception
+    function poolLeave() {
+        if (!poolShown) return;
+        poolShown = null;
+        const canvas = document.getElementById('liveCanvas');
+        canvas.width = liveImageData ? liveImageData.width : 320;
+        canvas.height = liveImageData ? liveImageData.height : 240;
+        showLiveMode();
+        if (liveImageData) liveShow();
+        poolDraw();
+    }
+    
+    poolDo(s => s.getAll()).then(list => {
+        poolImages = [...poolImages, ...(list || []).filter(i => !poolImages.some(p => p.id === i.id))].sort((a, b) => b.id - a.id);
+        poolDraw();
+        poolPurge();
+    });
+    setInterval(poolPurge, 60000);
+    
+    // ==========================================================================
     // LIVE CANVAS DRAWING
     // ==========================================================================
     
     function prepareLiveCanvas(mode) {
+        if (poolShown) { poolShown = null; poolDraw(); }
         const canvas = document.getElementById('liveCanvas');
         canvas.width = mode.width;
         canvas.height = mode.height;
