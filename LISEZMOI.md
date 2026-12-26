@@ -26,7 +26,7 @@ Nous avons préféré écouter la pièce.
 
 ![Image reçue au micro d'un téléphone posé à plat, écho corrigé automatiquement](photo_rx.png)
 
-*Réception réelle : un téléphone posé à plat, l'écho de la pièce, et personne pour toucher à quoi que ce soit. Aucun câble n'a été maltraité pendant cette prise de vue.*
+*Réception réelle : un téléphone posé à plat, l'écho de la pièce, et personne pour toucher à quoi que ce soit.*
 
 ## Le principe, exposé aux mortels
 
@@ -42,16 +42,11 @@ Entre les deux bruits, le code VIS et l'image restent strictement standard.
 
 Le bouton **🧠 Retrouver la pièce** la déduit, après STOP, de l'image elle-même : aucun signal de mesure, un calcul réparti sur tous les cœurs du processeur, une image qui s'améliore à chaque progrès. Robot36 seulement, la modestie ayant tout de même ses droits.
 
-## Quelques chiffres, puisqu'il en faut
-
 | Épreuve | Résultat |
 |---|---|
 | Capture réelle, téléphone tenu d'une main tremblante, bruit de fin | Signal / bruit des synchros porté de 6 à 11 dB |
 | La même, réception commencée en pleine image | Partie reçue corrigée et remise à sa place |
-| « Retrouver la pièce » sur deux captures réelles, sans mesure | 113 et 220 synchros sur 240, en 6 s environ sur 2 cœurs |
-| Gestes nécessaires pendant la réception | 0 |
-| Librairies utilisées | 0 |
-| Câbles recommandés | 0 |
+| « Retrouver la pièce » sur deux captures réelles, sans mesure | 113 et 220 synchros sur 240 |
 
 ## Émission (TX)
 
@@ -92,31 +87,6 @@ Tous les fichiers sont à la racine du dépôt ; chaque version approuvée porte
 ## Radioamateurisme
 
 La SSTV sert aux radioamateurs pour transmettre des images en HF / VHF. Ces outils permettent d'expérimenter sans émetteur, par câble audio ou couplage acoustique ; l'émission sur les bandes radioamateurs reste soumise à licence.
-
-## Historique
-
-| Version | Évolution |
-|---|---|
-| 2026-10-17 | Fichiers renommés sans suffixe de copie, cartouches, page d'accueil corrigée, README / LISEZMOI réécrits |
-| 2026-10-17 | Émetteur 4.1 : VIS normalisé, temps exact, Robot36 corrigé. Décodeur 1.1 : détection VIS, tout format WAV, suivi de synchro Robot36. Validé par un décodeur externe et des enregistrements ARISS / PySSTV (Robot36 seul) |
-| 2026-10-17 | Décodeur 1.2 : réception micro sur la même chaîne que les fichiers (VIS, suivi de synchro et horloge mesurée Robot36), testée en couplage acoustique simulé |
-| 2026-10-17 | Décodeur 1.3 : micro laissé dans ses réglages par défaut (traitements du navigateur coupés sur demande), jauge de niveau en dBFS, enregistrement de la capture micro en WAV |
-| 2026-10-17 | Décodeur 1.4 : aucun journal affiché ; onglet micro épuré : Robot36 seul, démarrage sur les synchros (VIS facultatif), bouton tactile des traitements audio utilisable pendant la capture, jauge -90 à 0 dBFS, enregistrement de la capture sous l'image |
-| 2026-10-17 | Décodeur 1.5 : réception micro lancée au clic sur START sans attendre VIS ni synchro, en continu jusqu'à STOP (les images s'enchaînent), accrochage sur la première synchro trouvée ; un VIS Robot36 recale l'image en haut |
-| 2026-10-17 | Décodeur 1.6 : micro avec annulation d'écho et réduction de bruit coupées, préampli (gain automatique) actif avec un bouton pour le couper ; téléchargement PNG et WAV corrigé sur Chrome Android |
-| 2026-10-18 | Approuvé : émetteur 4.1, décodeur 1.6. En cours dans dev/ : émetteur 4.2 (Robot72 corrigé, PD90 / PD160 / PD240), décodeur 1.7 (tous les modes avec suivi de synchro, choix de la famille au micro, tampon de 5 minutes redécodé en touchant l'image) |
-| 2026-10-18 | Approuvé : diagnostic 2.0 |
-| 2026-10-18 | En cours dans dev/ : décodeur 1.8, onglet fichier avec le diagnostic intégré : ouvrir un WAV lance les mesures et décode aussitôt si le mode est connu (VIS ou choisi) ; correction de fréquence automatique (AFC) mesurée sur l'amorce du VIS et les synchros, jusqu'à ±250 Hz ; boutons Analyser / Décoder, Doppler manuel, forme d'onde et spectrogramme supprimés |
-| 2026-10-18 | Approuvé : émetteur 4.2, décodeur 1.8 |
-| 2026-10-18 | En cours dans dev/ : décodeur 1.9, micro avec tous les traitements du navigateur coupés, gain automatique (préampli) compris ; bouton Préampli supprimé |
-| 2026-10-18 | En cours dans dev/ : décodeur 1.10, variante N&B de chaque mode (même signal, luminance seule : Y transmis pour Robot et PD, luminance BT.601 des voies R, V, B pour Martin et Scottie), chaque mode suivi de sa variante N&B au toucher de l'image, variantes N&B dans le sélecteur du mode fichier ; émetteur 4.3, « Robot36 N&B » non standard retiré |
-| 2026-10-18 | En cours dans dev/ : décodeur 1.11, état du micro vérifié sans demande d'autorisation : START grisé si micro absent, accès refusé ou page non sécurisée, raison affichée au clic et en cas d'échec au démarrage ; capture par ScriptProcessor si l'AudioWorklet ne se charge pas (page ouverte en fichier local) |
-| 2026-10-18 | En cours dans dev/ : décodeur 1.12 et émetteur 4.4, interface en français ou en anglais selon la langue du navigateur (aucun réglage) ; mise en page de l'émetteur adaptée au téléphone |
-| 2026-10-18 | Charte graphique AZS sur toutes les pages (stable et dev/) : palette ardoise / ambre / cyan, bandeau AZS avec lien de retour vers www.azs.fr, polices système ; aucun changement fonctionnel ; captures refaites |
-| 2026-12-25 | En cours dans dev/ : décodeur 1.13, signal faible : mode reconnu sans VIS par repliement des synchros (fichier et micro), « Automatique » au micro, famille ou sous-mode imposés seulement au besoin ; filtre adapté sur la synchro et horloge de ligne prédictive (synchro manquante prédite, coupure du son recalée) ; lecture en bande étroite ou large selon le rapport signal/bruit ; AFC au micro ; S/B des synchros affiché |
-| 2026-12-25 | SSTV 5.0 : émetteur 4.4 et décodeur 1.13 réunis dans une seule page, sstv_tx_multimode_v4.html (#tx, #rx, #micro) ; dossier dev/ supprimé, tout à la racine |
-| 2026-12-25 | SSTV 8.1 : écho de la pièce mesuré sur un bruit blanc émis avant l'image et corrigé en direct ; « Retrouver la pièce » après STOP, sans signal de mesure (Robot36) ; relecture d'un WAV comme au micro ; réception au micro seule, émission sans option |
-| 2026-12-25 | SSTV 8.6 : un bruit blanc avant l'image et un après ; en Robot36, le second clôt l'image et la corrige sans intervention ; émission directe au haut-parleur ; images reçues en vignettes, gardées 24 h |
 
 ## Licence
 
