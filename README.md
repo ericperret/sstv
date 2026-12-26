@@ -50,8 +50,6 @@ The **🧠 Find the room** button derives it, after STOP, from the picture itsel
 | The same, reception started in mid-picture | Received part corrected and put back in its place |
 | "Find the room" on two real captures, no measurement signal | 113 and 220 sync pulses out of 240, in about 6 s on 2 cores |
 | Gestures needed during reception | 0 |
-| Libraries used | 0 |
-| Cables recommended | 0 |
 
 ## Transmission (TX)
 
@@ -92,31 +90,6 @@ All files are at the root of the repository; each approved version is tagged (`t
 ## Amateur radio
 
 SSTV is used by radio amateurs to send images over HF / VHF. These tools let you experiment without a transmitter, through an audio cable or acoustic coupling; transmitting on amateur bands still requires a licence.
-
-## History
-
-| Version | Change |
-|---|---|
-| 2026-10-17 | Files renamed without copy suffix, header blocks, home page fixed, README / LISEZMOI rewritten |
-| 2026-10-17 | Transmitter 4.1: standard VIS, exact timing, Robot36 fixed. Decoder 1.1: VIS detection, any WAV format, Robot36 sync tracking. Validated against an external decoder and ARISS / PySSTV recordings (Robot36 only) |
-| 2026-10-17 | Decoder 1.2: live microphone reception on the same decoding chain as files (Robot36 VIS, sync tracking, measured clock), tested on simulated acoustic coupling |
-| 2026-10-17 | Decoder 1.3: microphone left at its default settings (browser processing off only on request), level meter in dBFS, recording of the microphone capture to WAV |
-| 2026-10-17 | Decoder 1.4: no log displayed; microphone tab simplified: Robot36 only, start on regular sync pulses (VIS optional), touch-friendly audio processing toggle usable during capture, level meter -90 to 0 dBFS, capture recording below the image |
-| 2026-10-17 | Decoder 1.5: microphone reception starts on START without waiting for VIS or sync, runs continuously until STOP (images follow one another), locks on the first sync found; a Robot36 VIS realigns the image to the top |
-| 2026-10-17 | Decoder 1.6: microphone with echo cancellation and noise suppression off, automatic gain (preamp) on with a button to turn it off; PNG and WAV downloads fixed on Chrome Android |
-| 2026-10-18 | Approved: transmitter 4.1, decoder 1.6. In progress in dev/: transmitter 4.2 (Robot72 fixed, PD90 / PD160 / PD240), decoder 1.7 (all modes with sync tracking, microphone family selector, 5-minute buffer re-decoded by tapping the image) |
-| 2026-10-18 | Approved: diagnostic 2.0 |
-| 2026-10-18 | In progress in dev/: decoder 1.8, file tab with the built-in diagnostic: opening a WAV runs the measurements and decodes at once when the mode is known (VIS or chosen); automatic frequency correction (AFC) measured on the VIS leader and the sync pulses, up to ±250 Hz; Analyse / Decode buttons, manual Doppler, waveform and spectrogram removed |
-| 2026-10-18 | Approved: transmitter 4.2, decoder 1.8 |
-| 2026-10-18 | In progress in dev/: decoder 1.9, microphone with all browser processing off, automatic gain (preamp) included; preamp button removed |
-| 2026-10-18 | In progress in dev/: decoder 1.10, B&W variant of every mode (same signal, luminance only: transmitted Y for Robot and PD, BT.601 luminance of R, G, B for Martin and Scottie), each mode followed by its B&W variant when tapping the image, B&W variants in the file mode selector; transmitter 4.3, non-standard "Robot36 B&W" removed |
-| 2026-10-18 | In progress in dev/: decoder 1.11, microphone state checked without a permission prompt: START greyed out when no microphone, access denied or non-secure page, reason shown on click and on start failure; capture falls back to ScriptProcessor when the AudioWorklet cannot load (page opened as a local file) |
-| 2026-10-18 | In progress in dev/: decoder 1.12 and transmitter 4.4, interface in French or English after the browser language (no setting); transmitter layout adapted to phones |
-| 2026-10-18 | AZS visual identity on all pages (stable and dev/): slate / amber / cyan palette, AZS band linking back to www.azs.fr, system fonts; no functional change; screenshots refreshed |
-| 2026-12-25 | In progress in dev/: decoder 1.13, weak signals: mode recognised without VIS by folding the sync pulses (file and microphone), "Automatic" at the microphone with family or sub-mode forced only if wanted; matched filter on the sync pulse and predictive line clock (missing sync predicted, audio gap realigned); narrow or wide reading band after the signal-to-noise ratio; AFC at the microphone; sync S/N displayed |
-| 2026-12-25 | SSTV 5.0: transmitter 4.4 and decoder 1.13 on a single page, sstv_tx_multimode_v4.html (#tx, #rx, #micro); dev/ folder removed, everything at the root |
-| 2026-12-25 | SSTV 8.1: room echo measured on white noise sent before the picture and corrected live; "Find the room" after STOP, without a measurement signal (Robot36); WAV replayed as microphone; microphone-only reception, transmission without options |
-| 2026-12-25 | SSTV 8.6: one white noise before the picture and one after; in Robot36 the second closes the picture and corrects it unattended; transmission straight to the loudspeaker; received pictures as thumbnails, kept 24 h |
 
 ## License
 
