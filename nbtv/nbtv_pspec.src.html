@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<!--
+================================================================================
+  Nom        : nbtv_pspec.html
+  Projet     : JPEG2DVB - NBTV numérique bande étroite
+  Objet      : spécification de l'émission NBTV « GMSK en poupées » : trame, codes,
+               repères, phases, image, vecteurs de contrôle
+  Auteur     : Eric PERRET
+  Date       : 2026-12-27
+  Version    : 1.1
+  Plateforme : navigateur récent, sans librairie ni serveur ; un seul fichier
+               (nbtv_ptx.js 1.1, nbtv_pcod.js 1.0 et nbtv_pvec.js 1.1 inclus)
+  Notes      : décrit le signal de nbtv_poupees.html 0.5. Les tables et les vecteurs
+               sont calculés à l'ouverture et comparés aux valeurs figées dans la page.
+  Licence    : CC BY-NC 4.0
+  Historique : 0.1  2026-12-27  création
+               1.0  2026-12-27  mélange par formule, calculs en entiers, ROM et
+                                vecteurs au bit près jusqu'à la phase de sortie
+               1.1  2026-12-27  côté 1 plus fort de 5 dB (192 x 144 lu vers 11,5 dB),
+                                image en entiers, vecteurs de l'image
+================================================================================
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NBTV — spécification de l'émission en poupées 1.1</title>
+<style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.55 system-ui, sans-serif; background: #0f172a; color: #e2e8f0; }
+    header { padding: 8px 16px; background: #1e293b; border-bottom: 1px solid #334155; } header b { color: #f59e0b; } header small { color: #94a3b8; }
+    main { max-width: 980px; margin: 0 auto; padding: 8px 16px 48px; }
+    h2 { font-size: 20px; margin: 34px 0 8px; padding-top: 10px; border-top: 1px solid #334155; } h3 { font-size: 16px; margin: 20px 0 4px; color: #fbbf24; } p { margin: 6px 0; } ul, ol { margin: 6px 0; padding-left: 22px; } li { margin: 3px 0; }
+    .t { overflow-x: auto; margin: 10px 0; } table { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14.5px; } th, td { border: 1px solid #334155; padding: 5px 9px; text-align: left; vertical-align: top; } th { background: #1e293b; }
+    code, pre { font: 14px/1.5 ui-monospace, Consolas, monospace; } code { color: #a5f3fc; } pre { background: #111827; border: 1px solid #334155; padding: 10px 12px; overflow-x: auto; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    svg { display: block; width: 100%; height: auto; background: #111827; border: 1px solid #334155; margin: 10px 0; } svg text { fill: #e2e8f0; font: 13px system-ui, sans-serif; }
+    nav { columns: 2; font-size: 15px; margin: 12px 0; } a { color: #7dd3fc; text-decoration: none; } nav a { display: block; padding: 2px 0; }
+    .ok { color: #4ade80; } .ko { color: #f87171; } button { font: inherit; font-size: 14px; padding: 2px 9px; background: #334155; color: #e2e8f0; border: 1px solid #475569; border-radius: 4px; cursor: pointer; }
+    summary { cursor: pointer; padding: 3px 0; }
+    @media (max-width: 600px) { nav { columns: 1; } }
+    @media print { body, header { background: #fff; color: #000; } main { max-width: none; } th, pre, svg { background: #fff; } code, h3, header b, header small, a { color: #000; } svg text { fill: #000; } button, nav { display: none; } h2, tr, svg { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<header><b>NBTV, spécification de l'émission en poupées</b> nbtv_pspec.html 1.1 du 2026-12-27 <small id="ver"></small></header>
+<main>
+<p>L'émetteur envoie une image par seconde, en quatre tailles à la fois. Une seule porteuse, d'amplitude constante, porte les quatre : seule sa phase varie, l'ampli peut être saturé.</p>
+<p>Tous les calculs se font en entiers, sur des tables fixes. La phase tient sur 16 bits : 65 536 vaut un tour, et le débordement est voulu.</p>
+<p id="bilan"></p>
+<nav><a href="#s1">1. Les quatre étages</a><a href="#s2">2. Trame</a><a href="#s3">3. Codage des bits</a><a href="#s4">4. Pic</a><a href="#s5">5. Socle et côtés</a><a href="#s6">6. Somme des phases et sortie</a><a href="#s7">7. Image</a><a href="#s8">8. Tables</a><a href="#s9">9. Vecteurs de contrôle</a><a href="#s10">10. Ce qui valide un émetteur</a></nav>
+
+<h2 id="s1">1. Les quatre étages</h2>
+<div class="t"><table id="te"></table></div>
+<p>Chaque étage complète l'image du précédent. Le récepteur affiche la plus grande image dont tous les étages sont lus.</p>
+<svg id="plan" viewBox="0 0 940 170" role="img" aria-label="Place des étages en fréquence"></svg>
+<p>La modulation de phase fait des moitiés gauche et droite miroirs l'une de l'autre : chacune porte tout. 99 % de la puissance de l'émission tient dans environ 94 kHz. Le pic et le socle seuls tiennent à 93 % dans 15 kHz et à 99 % dans 23,5 kHz.</p>
+<p>Seuils mesurés sur 11 à 20 images par point, bruit seul, C/N compté dans 15 kHz : 64 × 48 à -3 dB, 128 × 96 à 2,5 dB, 192 × 144 à 11,5 dB, 320 × 240 entre 20 et 21 dB.</p>
+
+<h2 id="s2">2. Trame</h2>
+<ul>
+    <li>Une trame dure 1 s, soit 200 000 échantillons à 200 kHz. Les trames s'enchaînent sans silence et sans coupure de phase.</li>
+    <li>Une trame porte une image. Les images ne dépendent pas les unes des autres.</li>
+    <li>Le premier symbole de chaque étage est placé à l'échantillon 480, pour laisser entrer les filtres. Tout ce qui déborde d'une trame s'ajoute à la suivante.</li>
+    <li>Il n'y a ni en-tête ni numéro de trame : les repères du pic donnent le début de trame et la fréquence.</li>
+</ul>
+
+<h2 id="s3">3. Codage des bits</h2>
+<p>Les quatre étages suivent la même chaîne. Tout repart de zéro à chaque trame et à chaque étage. Les octets partent bit de poids fort en premier.</p>
+<div class="t"><table id="tc"></table></div>
+<h3>Étape 1, protection</h3>
+<ul>
+    <li><b>Pic :</b> CRC 16, polynôme <code>0x1021</code>, valeur de départ <code>0xFFFF</code>, calculé sur les 1 000 bits et ajouté derrière, poids fort en premier.</li>
+    <li><b>Socle et côtés :</b> Reed-Solomon (204,188) de JPEG2DVB, corps <code>0x11D</code>, racines λ<sup>0</sup> à λ<sup>15</sup>. Les octets sont coupés en paquets de 188, le dernier est plus court ; 16 octets de parité suivent chaque paquet. Un paquet court se calcule comme un paquet complété par des zéros en tête, non émis.</li>
+</ul>
+<h3>Étape 2, dispersion</h3>
+<p>Registre de 15 bits, départ <code>0x4A80</code>. À chaque bit : <code>f = r[13] xor r[14]</code>, <code>r = (r &lt;&lt; 1 | f) and 0x7FFF</code>, sortie = <code>bit xor f</code>. La parité et le CRC sont dispersés aussi.</p>
+<h3>Étape 3, convolutif</h3>
+<p>K = 7, rendement 1/2, 6 zéros ajoutés à la fin. Registre de 7 bits, le bit neuf entre par le poids faible. Deux bits sortent dans cet ordre : parité de <code>r and 133</code>, puis parité de <code>r and 171</code> (octal).</p>
+<h3>Étape 4, poinçonnage</h3>
+<p>Sur n bits, m sont gardés, régulièrement répartis. Accumulateur a = 0 au départ ; à chaque bit, <code>a = a + m</code> ; si <code>a ≥ n</code>, le bit est gardé et <code>a = a − n</code>.</p>
+<h3>Étape 5, mélange</h3>
+<p>Le bit de rang i part au rang <code>p(i) = (f1·i + f2·i²) modulo m</code>. Deux additions suffisent, sans table : départ <code>p = 0</code> et <code>d = f1 + f2</code> ; à chaque bit, <code>p = p + d</code> puis <code>d = d + 2·f2</code>, chacun ramené sous m par une soustraction.</p>
+<h3>Étape 6, accumulateur</h3>
+<p>Pic et socle seulement : chaque bit émis est le ou exclusif de tous les bits mélangés jusqu'à lui. Les repères ne passent pas dans l'accumulateur.</p>
+
+<h2 id="s4">4. Pic</h2>
+<ul>
+    <li><b>Étape 7, symboles :</b> 1 600 par trame, 125 échantillons chacun. d(k) = +1 pour un bit 0, −1 pour un bit 1. Les 96 places de repères prennent la valeur de la <a href="#s8">table</a> ; les 1 504 bits remplissent les autres, dans l'ordre.</li>
+    <li><b>Marches :</b> a(k) = d(k)·d(k − 1). Chaque marche fait tourner la phase d'un quart de tour, vers l'avant si a = +1, vers l'arrière si a = −1.</li>
+    <li><b>Étape 8, phase :</b> φ(125·k + i) = 16 384·quarts + a(k)·R(i) + a(k − 1)·R(125 + i) + a(k − 2)·R(250 + i), sur 16 bits. R est la ROM « rampe » de 375 mots. « Quarts » est la somme des marches a(k − 3) et plus anciennes, sur 2 bits.</li>
+    <li><b>Mise en route :</b> d = +1, quarts = 0 et trois marches +1 avant la première trame. Ensuite, l'état passe d'une trame à la suivante.</li>
+</ul>
+<p>Origine de la rampe : GMSK, BT = 0,5, étalée sur 3 symboles.</p>
+
+<h2 id="s5">5. Socle et côtés</h2>
+<ul>
+    <li><b>Étape 7, symboles :</b> deux bits par symbole, I puis Q ; bit 0 = +1, bit 1 = −1. Un symbole sur 20 (socle, côté 1) ou sur 40 (côté 2) est un repère, au milieu de chaque groupe : rang 10, 30, 50… ou 20, 60, 100…</li>
+    <li><b>Étape 9, filtre :</b> I(n) = Σ I<sub>k</sub>·H(n − 480 − N·k + 12·N), et Q(n) de même. H est la ROM de l'étage, de 24·N + 1 mots, symétrique. N est le nombre d'échantillons par symbole : 24 ou 25 mots sont lus par échantillon. Le résultat tient toujours sur 18 bits signés.</li>
+    <li><b>Porteuse :</b> θ(n) = I(n)·C(p) − Q(n)·C(p + 300), avec p = P·(n − 480) modulo 400. C est la ROM « cosinus » de 400 mots, 65 536 pour 1. P est le pas de l'étage.</li>
+</ul>
+<div class="t"><table id="ts"></table></div>
+<p>L'amplitude est déjà dans les ROM H, qui comptent en quarts de 65 536<sup>e</sup> de tour. Le pic garde 30 % de la puissance, les côtés en prennent 14 % à eux deux.</p>
+<p>Origine des ROM H : racine de cosinus surélevé d'énergie 1, multipliée par A·√N·262 144/(2π). Le filtre tourne sans arrêt d'une trame à l'autre : les symboles d'une trame débordent au plus de 920 échantillons sur la suivante.</p>
+
+<h2 id="s6">6. Somme des phases et sortie</h2>
+<pre>onde(n)  = ( θ socle(n) + θ côté 1(n) + θ côté 2(n) + 131 072 ) &gt;&gt; 18      un seul arrondi, sur la somme
+phase(n) = ( φ pic(n − 480) + onde(n) ) and 0xFFFF                        étape 10
+I = cos(phase)     Q = sin(phase)</pre>
+<p>Une phase qui avance correspond à une fréquence plus haute que la porteuse. L'amplitude est constante. Une carte qui travaille plus vite que 200 kHz interpole la phase, pas I et Q.</p>
+
+<h2 id="s7">7. Image</h2>
+<p>« &gt;&gt; » est un décalage arithmétique, qui arrondit vers le bas. « Borné » veut dire ramené entre 0 et 255. Les plans sont sur 8 bits.</p>
+<h3>Plans</h3>
+<ul>
+    <li>Entrée 320 × 240, 4:3, en Y, Cb, Cr ; Cb et Cr en 160 × 120.</li>
+    <li>Depuis R, V, B : Y = (19 595·R + 38 470·V + 7 471·B + 32 768) &gt;&gt; 16. Avec R, V, B sommés sur 2 × 2 pixels : Cb = (−11 058·R − 21 710·V + 32 768·B + 33 685 504) &gt;&gt; 18, Cr = (32 768·R − 27 439·V − 5 329·B + 33 685 504) &gt;&gt; 18, bornés. Une caméra qui sort déjà Y, Cb, Cr n'en a pas besoin.</li>
+    <li>Tailles : 64 × 48 (Y seul), 128 × 96, 192 × 144, 320 × 240.</li>
+</ul>
+<h3>Pyramide</h3>
+<ol>
+    <li>L'image 320 × 240 est réduite à la taille de l'étage, sauf pour le côté 2.</li>
+    <li>La prédiction est l'image <b>décodée et lissée</b> de l'étage du dessous, agrandie. Pour la vignette, c'est un gris uniforme : 128 partout. Pour Cb et Cr du socle, c'est aussi 128.</li>
+    <li>La différence, image moins prédiction, est codée dans la place disponible : 125, 688, 1 175 ou 3 760 octets.</li>
+    <li>L'émetteur décode ce qu'il vient de coder, pour préparer l'étage du dessus. Le côté 2 n'en a pas besoin.</li>
+</ol>
+<h3>Changement de taille</h3>
+<p>Le rapport se répète tous les N points d'entrée et P points de sortie. Le point de sortie j prend la ligne de poids j modulo P, et lit les points d'entrée à partir du rang d + N·⌊j/P⌋ ; hors de l'image, le point du bord est répété. Lignes d'abord : (Σ poids·point + 128) &gt;&gt; 8, sur 14 bits signés. Colonnes ensuite : (Σ poids·valeur + 32 768) &gt;&gt; 16, borné.</p>
+<div class="t"><table id="tl"></table></div>
+<p>L'agrandissement est imposé : il doit être le même des deux côtés. Origine des poids : Lanczos sur 3 lobes.</p>
+<h3>DCT et pas</h3>
+<ul>
+    <li>Blocs 8 × 8 de gauche à droite puis de haut en bas ; plan Y entier, puis Cb, puis Cr.</li>
+    <li>DCT de JPEG2DVB, avec c(u,x) = arrondi(4 096·k(u)·cos((2x + 1)·u·π/16)), k(0) = 1/√8 et k(u) = ½ sinon. Lignes : (Σ c(u,x)·e(y,x) + 32) &gt;&gt; 6. Colonnes : (Σ c(v,y)·r(y,u) + 131 072) &gt;&gt; 18.</li>
+    <li>Le premier octet du paquet donne q, de 0 à 95. Pas = 2·2<sup>q/12</sup> pour Y, 1,15 fois plus pour Cb et Cr. Les <a href="#s8">ROM</a> donnent inv = 131 072/pas et pas64 = 64·pas.</li>
+    <li>Niveau = (|coefficient|·inv + 41 943) &gt;&gt; 17, avec 55 050 au lieu de 41 943 pour le premier coefficient du bloc ; le signe est remis ensuite.</li>
+    <li>q est cherché par dichotomie : a = 0, b = 95 ; tant que a &lt; b, essayer m = (a + b) &gt;&gt; 1 ; si le paquet tient, b = m, sinon a = m + 1. Sept essais au plus. Le paquet compte l'octet q, les octets du codeur et les 5 octets de fin.</li>
+    <li>Coefficient décodé = (|niveau|·pas64 − ((246·pas64 + 2 048) &gt;&gt; 12) + 32) &gt;&gt; 6, avec le signe.</li>
+    <li>IDCT de JPEG2DVB. Colonnes : (Σ c(v,y)·f(v,u) + 256) &gt;&gt; 9. Lignes : (Σ c(u,x)·r(y,u) + 16 384) &gt;&gt; 15. Le résultat s'ajoute à la prédiction, borné.</li>
+</ul>
+<h3>Suite des décisions, pour chaque bloc</h3>
+<p>« Bit » : décision codée avec la case de contexte donnée. « Brut » : bit sans contexte. t vaut 0 pour Y, 256 pour Cb et Cr. Les contextes ne sont pas remis à zéro entre les plans.</p>
+<ol>
+    <li>Bloc non vide ? Bit, case t + (bloc de gauche non vide) + (bloc du dessus non vide). Vide : bloc suivant.</li>
+    <li>Coefficients dans l'ordre en zigzag de la <a href="#s8">table</a>, i de 0 à 63. Bande b selon colonne + ligne : 0, 1, 2 à 3, 4 à 5, 6 à 8, 9 et plus, soit b = 0 à 5. Voisinage w = min(4, M(gauche) + M(dessus) + partie entière de M(diagonale)/2), où M = min(2, |niveau|) des coefficients déjà passés dans le bloc.</li>
+    <li>Niveau non nul ? Bit, case t + 8 + 8·b + w. Sauté si i = 63 et que tout le reste était nul. Nul : coefficient suivant.</li>
+    <li>Niveau plus grand que k ? pour k = 1, 2, 3… jusqu'à la réponse non, 11 questions au plus. Bit, case t + 64 + 8·min(b, 3) + min(w, 3) + 32·min(k − 1, 2).</li>
+    <li>Niveau d'au moins 12 : r = niveau − 11, e = nombre de bits de r moins 1. En brut : e fois 1, un 0, puis les e bits bas de r, poids fort en premier.</li>
+    <li>Signe : brut, 1 pour négatif.</li>
+    <li>Dernier coefficient non nul du bloc ? Bit, case t + 192 + min(7, partie entière de z/2) + 8·b, z étant le nombre de niveaux non nuls déjà codés dans le bloc, celui-ci compris. Sauté si i = 63. Oui : bloc suivant.</li>
+</ol>
+<h3>Codeur arithmétique</h3>
+<ul>
+    <li>Chaque case garde deux probabilités du bit 0 sur 16 bits, P et L, à 32 768 au début du paquet. Après un bit 0 : P += (65535 − P) &gt;&gt; 4, L += (65535 − L) &gt;&gt; 6. Après un bit 1 : P −= P &gt;&gt; 4, L −= L &gt;&gt; 6.</li>
+    <li>Bas = 0 et étendue = <code>0xFFFFFFFF</code> au départ. Coupure = (étendue &gt;&gt; 16)·(((P + L) &gt;&gt; 1) or 1). Bit 0 : étendue = coupure. Bit 1 : bas += coupure, étendue −= coupure.</li>
+    <li>Bit brut : étendue = étendue &gt;&gt; 1 ; si 1, bas += étendue.</li>
+    <li>Tant que l'étendue est sous 2<sup>24</sup> : étendue × 256 et sortie de l'octet haut de bas, retenue propagée. En fin de paquet, 5 octets sortent. Le premier octet sorti est toujours 0, il est émis. Le reste du paquet est rempli de zéros.</li>
+</ul>
+<h3>Lissage des bords de blocs, après décodage</h3>
+<p>Bords verticaux de tout le plan, puis bords horizontaux, si un des deux blocs voisins est non vide. Les quatre points à cheval sur le bord sont p1, p0, q0, q1. Les seuils m et c viennent des ROM. Rien si |q0 − p0| &gt; m, |p1 − p0| &gt; c ou |q1 − q0| &gt; c. Sinon e = (3·(q0 − p0) + p1 − q1 + 4) &gt;&gt; 3, ramené entre −c et c, et g = (e + 2) &gt;&gt; 2 ; p0 += e, q0 −= e, p1 += g, q1 −= g, bornés.</p>
+
+<h2 id="s8">8. Tables</h2>
+<h3>Repères du pic : rang du premier symbole et quatre signes</h3><pre id="r0"></pre>
+<h3>Repères du socle et des côtés</h3><p>Un chiffre par repère, 2·I + Q en bits. Tirage : <code>s = 1664525·s + 1013904223</code> modulo 2<sup>32</sup>, départ à la graine 46 pour le socle, 47 et 48 pour les côtés. Un tirage pour I puis un pour Q : bit 0 si s &lt; 2<sup>31</sup>.</p><pre id="r1"></pre>
+<h3>Zigzag : 8·ligne + colonne</h3><pre id="zz"></pre>
+<h3>Polynôme générateur Reed-Solomon, du plus haut degré au plus bas</h3><pre id="gen"></pre>
+<h3>Début du mélange, p(0) à p(9)</h3><pre id="perm"></pre>
+<h3>ROM</h3><p>Les filtres H sont symétriques : seule la première moitié est donnée, point central compris.</p><div id="rom"></div>
+
+<h2 id="s9">9. Vecteurs de contrôle</h2>
+<p>Deux trames à la suite, depuis la mise en route. Bits d'entrée : même tirage que les repères, graine 100 pour le pic, 101 pour le socle, 102 et 103 pour les côtés, bit 1 si s ≥ 2<sup>31</sup>, sans reprise entre les deux trames. CRC-32 usuel (celui des fichiers zip), poids fort en premier : un octet par bit ou par symbole, deux par phase, trois par valeur de filtre en complément à deux. Symboles du pic : 0 pour +1, 1 pour −1. La phase du pic part du premier symbole ; les filtres ne comptent que les symboles de leur trame, de l'échantillon 0 à 200 959. « Début » : les 48 premiers bits en hexadécimal, les 24 premiers symboles ou les 4 premières valeurs. <code>node nbtv_pvec.js</code> écrit tous ces fichiers d'un coup. La colonne « Contrôle » compare le calcul fait par votre navigateur à la valeur figée.</p>
+<div class="t"><table id="tv"></table></div>
+<h3>Phase de sortie, quelques échantillons</h3>
+<div class="t"><table id="tp"></table></div>
+<h3>Image d'essai</h3>
+<p>320 × 240, passée par la conversion ci-dessus. Plans Y, Cb, Cr à la suite ; DCT et niveaux par blocs de 64, sur deux octets. R = ⌊255·x/319⌋, V = ⌊255·y/239⌋, B = 255 − R ; disque (x − 110)² + (y − 120)² &lt; 3 600 en (217, 160, 122) ; pour x ≥ 200 et y &lt; 120, barres : 255 si ⌊x/4⌋ est impair, sinon 0.</p>
+<div class="t"><table id="ti"></table></div>
+<div class="t"><table id="tj"></table></div>
+
+<h2 id="s10">10. Ce qui valide un émetteur</h2>
+<ul>
+    <li><b>Signal :</b> bits, symboles, filtres et phase de sortie identiques aux vecteurs, sans exception.</li>
+    <li><b>Image :</b> toutes les étapes identiques aux vecteurs, paquets compris.</li>
+</ul>
+</main>
+@nbtv_ptx.js@
+@nbtv_pcod.js@
+@nbtv_pvec.js@
+<script>
+'use strict';
+const T = window.NBTVPTX, C = window.NBTVC, REF = @REF@, $ = id => document.getElementById(id), fr = (v, n) => v.toLocaleString('fr-FR', { minimumFractionDigits: n || 0, maximumFractionDigits: n || 0 }), E = T.ETAGES;
+$('ver').textContent = `nbtv_ptx.js ${T.VERSION}, nbtv_pcod.js ${C.VERSION}, nbtv_pvec.js ${window.NBTVPVEC.VERSION}`;
+const table = (id, l) => { $(id).innerHTML = l.map((r, i) => `<tr>${r.map(v => `<${i ? 'td' : 'th'}>${v}</${i ? 'td' : 'th'}>`).join('')}</tr>`).join(''); };
+const NOM = ['Pic', 'Socle', 'Côté 1', 'Côté 2'], TAILLE = ['64 × 48, noir et blanc', '128 × 96', '192 × 144', '320 × 240'];
+table('te', [['Étage', 'Image', 'Bits utiles', 'Modulation', 'Symboles par seconde', 'Place']].concat(E.map((e, i) => [NOM[i], TAILLE[i], fr(e.bits), i ? 'QPSK sur sous-porteuse' : 'GMSK BT 0,5', fr(e.ns), i ? `± ${fr(e.fp / 2, e.fp & 1 ? 1 : 0)} kHz` : 'centre, 2 kHz'])));
+table('tc', [['Étage', 'Bits utiles', 'Après étape 1', 'Après étape 3', 'Bits gardés m', 'f1', 'f2', 'Étape 6']].concat(E.map((e, i) => { const n = e.crc ? e.bits + 16 : e.bits + 128 * Math.ceil(e.bits / 1504); return [NOM[i], fr(e.bits), `${fr(n)} (${e.crc ? 'CRC' : Math.ceil(e.bits / 1504) + ' mots'})`, fr(2 * n + 12), fr(e.m), fr(e.f1), e.f2, e.acc ? 'oui' : 'non']; })));
+table('ts', [['Étage', 'Sous-porteuse', 'Pas P', 'N', 'Mots de H', 'Arrondi', 'Repères par trame', 'Amplitude A (rad efficaces)']].concat(E.slice(1).map((e, i) => [NOM[i + 1], fr(500 * e.fp) + ' Hz', e.fp, e.sps, fr(e.rom.length), fr(e.arrondi, 2), e.repI.length, i ? `${fr(e.amp, 6)} (√${fr(e.amp * e.amp, 3)})` : fr(e.amp, 6)])));
+$('r0').textContent = E[0].pos.map(p => `${String(p).padStart(4)} ${Array.from(E[0].repere.subarray(p, p + 4), v => (v > 0 ? '+' : '−')).join('')}`).join('   ');
+$('r1').textContent = E.slice(1).map((e, i) => `${NOM[i + 1]}, ${e.repI.length} repères\n${Array.from(e.repI, (v, k) => 2 * v + e.repQ[k]).join('')}`).join('\n\n');
+const ZZ = []; for (let s = 0; s < 15; s++) { for (let k = 0; k <= s; k++) { const y = s & 1 ? k : s - k, x = s - y; if (x < 8 && y < 8) { ZZ.push(8 * y + x); } } } $('zz').textContent = ZZ.join(' '); $('gen').textContent = T.GEN.map(v => v.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+$('perm').textContent = E.map((e, i) => `${NOM[i].padEnd(7)} ${Array.from(e.p.subarray(0, 10)).join('  ')}`).join('\n');
+(() => { const X = f => 470 + f * 7.6, r = (a, b, y, h, c, t) => `<rect x="${X(a)}" y="${y}" width="${X(b) - X(a)}" height="${h}" fill="${c}"/><text x="${X((a + b) / 2)}" y="${y - 6}" text-anchor="middle">${t}</text>`; let s = ''; for (const m of [-1, 1]) { s += r(Math.min(m * 1.1, m * 6.9), Math.max(m * 1.1, m * 6.9), 62, 68, '#fbbf24', 'socle') + r(Math.min(m * 11, m * 23), Math.max(m * 11, m * 23), 106, 24, '#a3e635', 'côté 1') + r(Math.min(m * 24.1, m * 52.9), Math.max(m * 24.1, m * 52.9), 112, 18, '#22c55e', 'côté 2'); } s += r(-1, 1, 28, 102, '#fb923c', 'pic'); for (let f = -60; f <= 60; f += 10) { s += `<line x1="${X(f)}" y1="130" x2="${X(f)}" y2="136" stroke="#64748b"/><text x="${X(f)}" y="152" text-anchor="middle">${f}</text>`; } $('plan').innerHTML = s + '<text x="932" y="166" text-anchor="end">kHz</text>'; })();
+const V = window.NBTVPVEC.vecteurs(); let bons = 0, total = 0; const juge = (a, b) => { total++; if (a === b) { bons++; return '<span class="ok">conforme</span>'; } return '<span class="ko">différent</span>'; };
+$('rom').innerHTML = V.rom.map((r, i) => `<details><summary>${['Rampe', 'Cosinus', 'Filtre H du socle', 'Filtre H du côté 1', 'Filtre H du côté 2', 'DCT, c(u,x) par lignes de u'][i] || r.nom.replace('lanczos_', 'Poids ').replace('_y', ', Y').replace('_couleur', ', Cb et Cr').replace(/(\d)_(\d)/, '$1 vers $2').replace(/^pas/, 'pas64')}, ${fr(r.d.length)} mots, CRC-32 <code>${r.crc}</code>, ${juge(r.crc, REF.rom[i])}</summary><pre>${Array.from(i < 2 || i > 4 ? r.d : r.d.subarray(0, (r.d.length + 1) / 2)).join(' ')}</pre></details>`).join('');
+table('tv', [['Trame', 'Étage', 'Sortie de', 'Longueur', 'Début', 'CRC-32', 'Contrôle', 'Fichier']].concat(V.lignes.map((l, i) => [l.trame, NOM[l.etage] || 'Sortie', l.nom, fr(l.d.length), `<code>${l.debut}</code>`, `<code>${l.crc}</code>`, juge(l.crc, REF.crc[i]), `<button data-v="${i}">.txt</button>`])));
+table('tp', [['Échantillon', ...V.points], ['Trame 0', ...V.phase[0]], ['Trame 1', ...V.phase[1]], ['Contrôle', ...V.points.map((_, k) => juge(V.phase.every((p, j) => { return p[k] === REF.phase[j][k]; }), true))]]);
+table('ti', [['Étage', 'Octets', 'q', '16 premiers octets', 'CRC-32', 'Contrôle']].concat(V.image.map((l, i) => [TAILLE[i], fr(l.n), l.q, `<code>${l.debut}</code>`, `<code>${l.crc}</code>`, juge(l.crc, REF.image[i])])));
+table('tj', [['Étage', 'Sortie de', 'Valeurs', 'Début', 'CRC-32', 'Contrôle', 'Fichier']].concat(V.etapes.map((l, i) => [NOM[l.etage] || 'Entrée', l.nom, fr(l.d.length), `<code>${l.debut}</code>`, `<code>${l.crc}</code>`, juge(l.crc, REF.etapes[i]), `<button data-v="${V.lignes.length + i}">.txt</button>`])));
+table('tl', [['Usage', 'N vers P', 'Position', 'd', 'Poids, somme 4 096']].concat([[1, 2, '64 → 128'], [2, 3, '128 → 192'], [3, 5, '192 → 320'], [5, 1, '320 → 64'], [5, 2, '320 → 128'], [5, 3, '320 → 192']].flatMap(([n, p, u]) => C.poids(n, p).L.map((l, k) => [k ? '' : u, k ? '' : `${n} vers ${p}`, k, l.d, l.w.join(' ')]))));
+$('bilan').innerHTML = bons === total ? `<span class="ok">Contrôle à l'ouverture : ${bons} valeurs sur ${total} conformes.</span>` : `<span class="ko">Contrôle à l'ouverture : ${bons} valeurs sur ${total} conformes.</span>`;
+document.querySelectorAll('button[data-v]').forEach(b => { b.onclick = () => { const l = V.lignes.concat(V.etapes)[b.dataset.v], a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Array.from(l.d).join('\n') + '\n'], { type: 'text/plain' })); a.download = l.fichier; a.click(); }; });
+</script>
+</body>
+</html>

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<!--
+================================================================================
+  Nom        : nbtv_poupees.html
+  Projet     : JPEG2DVB - NBTV numérique bande étroite
+  Objet      : pyramide d'images à 1 image/s : un pic de 2 kHz porte une vignette
+               64 x 48 et sert de pilote ; autour, 128 x 96 dans 15 kHz, puis
+               192 x 144 et 320 x 240 plus loin, lus quand le C/N le permet
+  Auteur     : Eric PERRET
+  Date       : 2026-12-27
+  Version    : 0.5
+  Plateforme : navigateur récent (Chrome, Firefox), sans librairie ni serveur ;
+               un seul fichier (nbtv_ref.js 0.13, nbtv_pmod.js 0.5,
+               nbtv_pcod.js 1.0 et nbtv_ptx.js 1.1 inclus)
+  Notes      : signal, bruit et décodage calculés à 200 kHz. C/N compté dans 15 kHz.
+               Le récepteur trouve seul l'heure et la fréquence, sur le pic.
+               À 0 km/h le canal est fixe ; en mouvement : trajet principal plus 24
+               réflexions pour chacun des deux trajets (direct, écho).
+               Images : un pixel = un pixel d'écran, jamais agrandies.
+  Licence    : CC BY-NC 4.0
+  Historique : 0.1  2026-12-27  création
+               0.2  2026-12-27  pic pilote de 2 kHz avec vignette 64 x 48 noir et blanc,
+                                part du pic réglable, brouilleur de 5 kHz
+               0.3  2026-12-27  pic fixé à 30 %, écho, vitesse, décalage de fréquence,
+                                recherche du signal par le récepteur
+               0.4  2026-12-27  émetteur de la spécification 1.0 : mélange des bits par
+                                formule, calculs en entiers
+               0.5  2026-12-27  spécification 1.1 : 192 x 144 lu vers 11,5 dB, image codée
+                                en entiers
+================================================================================
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NBTV — GMSK en poupées 0.5</title>
+<style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.4 system-ui, sans-serif; background: #0f172a; color: #e2e8f0; }
+    header { padding: 8px 16px; background: #1e293b; border-bottom: 1px solid #334155; } header b { color: #f59e0b; } header small { color: #94a3b8; }
+    main { max-width: 1080px; margin: 0 auto; padding: 14px 16px; }
+    .vues { display: flex; flex-wrap: wrap; gap: 14px 28px; } .vue { width: 322px; } .vue h2 { font-size: 16px; margin: 0 0 4px; } .cadre { height: 242px; } #sig, #tot { font-size: 14px; } li { padding: 5px 0; }
+    .vue canvas { display: block; background: #000; image-rendering: pixelated; } .vue p { margin: 4px 0 0; min-height: 21px; color: #cbd5e1; font-variant-numeric: tabular-nums; }
+    ul { list-style: none; margin: 0; padding: 0; } li { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid #334155; } li i { width: 12px; height: 12px; border-radius: 50%; background: #475569; flex: none; } li small { color: #94a3b8; display: block; }
+    li.ok i { background: #4ade80; } li.ko i { background: #f87171; }
+    .cn { display: grid; grid-template-columns: 96px 1fr 128px; gap: 10px; align-items: center; min-height: 34px; } .reg { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 2px 32px; margin: 12px 0 8px; } .cn input[type=checkbox] { margin: 0 4px 0 0; } .cn output { font-variant-numeric: tabular-nums; white-space: nowrap; } input[type=range] { width: 100%; }
+    #spec { display: block; width: 100%; background: #111827; border: 1px solid #334155; } #fil { display: block; width: 100%; height: 16px; margin-top: 8px; }
+    select, button { font: inherit; padding: 4px 10px; background: #334155; color: #e2e8f0; border: 1px solid #475569; border-radius: 4px; } button { cursor: pointer; margin-left: 6px; } .bas { margin-top: 12px; }
+    @media (max-width: 700px) { .cadre { height: auto; } }
+</style>
+</head>
+<body>
+<header><b>NBTV, GMSK en poupées</b> nbtv_poupees.html 0.5 du 2026-12-27 <small id="ver"></small></header>
+<main>
+    <div class="vues">
+        <div class="vue"><h2>Émis</h2><div class="cadre"><canvas id="src" width="320" height="240"></canvas></div><p id="tsrc">1 image par seconde est émise</p></div>
+        <div class="vue"><h2>Reçu</h2><div class="cadre"><canvas id="rec" width="64" height="48"></canvas></div><p id="trec">en attente de la première image</p></div>
+        <div class="vue"><h2>Poupées</h2><ul>
+            <li id="p0"><i></i><span>Pic, 64 × 48 noir et blanc<small>2 kHz au centre, pilote du reste</small></span></li>
+            <li id="p1"><i></i><span>+ socle, 128 × 96<small id="m1"></small></span></li>
+            <li id="p2"><i></i><span>+ côté 1, 192 × 144<small id="m2"></small></span></li>
+            <li id="p3"><i></i><span>+ côté 2, 320 × 240<small id="m3"></small></span></li></ul><p id="sig"></p><p id="tot"></p></div>
+    </div>
+    <div class="reg">
+        <label class="cn">C/N <input type="range" id="cn" min="-15" max="30" step="0.5" value="25"><output id="ocn"></output></label>
+        <label class="cn">Décalage <input type="range" id="cfo" min="-2500" max="2500" step="10" value="300"><output id="ocfo"></output></label>
+        <label class="cn">Vitesse <input type="range" id="kmh" min="0" max="200" step="1" value="0"><output id="okmh"></output></label>
+        <label class="cn">Fréquence <select id="mhz"><option value="50.5">50,5 MHz</option><option value="145">145 MHz</option><option value="435" selected>435 MHz</option><option value="1255">1255 MHz</option></select><span></span></label>
+        <label class="cn">Écho <input type="range" id="km" min="0" max="50" step="0.5" value="0"><output id="okm"></output></label>
+        <label class="cn">Force écho <input type="range" id="edb" min="-20" max="0" step="1" value="-6"><output id="oedb"></output></label>
+        <label class="cn"><span><input type="checkbox" id="br" autocomplete="off"> Brouilleur</span> <input type="range" id="bf" min="-60" max="60" step="0.5" value="17"><output id="obf"></output></label>
+        <label class="cn">Son niveau <input type="range" id="bn" min="-30" max="20" step="1" value="0"><output id="obn"></output></label>
+        <label class="cn">Trajet <select id="env"><option value="12">vue directe</option><option value="6" selected>route, vue partielle</option><option value="">ville, sans vue directe</option></select><span></span></label>
+    </div>
+    <canvas id="spec" width="1040" height="260"></canvas>
+    <canvas id="fil" width="1040" height="16"></canvas>
+    <p class="bas"><label>Source <select id="cam"><option value="mire">mire animée</option><option value="video">film (fichier vidéo)</option><option value="webcam">webcam</option></select></label><button id="go">Arrêter</button><button id="raz">Remettre à zéro</button></p>
+</main>
+<video id="vid" muted playsinline style="position:absolute;width:1px;height:1px;opacity:0"></video>
+<input type="file" id="fic" accept="video/*" style="display:none">
+@nbtv_ref.js@
+@nbtv_pmod.js@
+@nbtv_pcod.js@
+@nbtv_ptx.js@
+<script>
+'use strict';
+const $ = id => document.getElementById(id), fr = (v, n) => v.toFixed(n).replace('.', ',');
+$('ver').textContent = [['nbtv_ref', window.NBTV], ['nbtv_pmod', window.NBTVP], ['nbtv_pcod', window.NBTVC], ['nbtv_ptx', window.NBTVPTX]].map(([n, m]) => `${n}.js ${m.VERSION}`).join(', ');
+
+// ---------------------------------------------------------------- deux ouvriers : image → émission → canal, puis réception → image
+function ouvrier() {
+    const w = self, P = w.NBTVP, C = w.NBTVC, NF = 1024; const COS = Float64Array.from({ length: 65536 }, (_, i) => Math.cos(i * Math.PI / 32768)); let tx = new w.NBTVPTX.Emetteur(), can = new P.Canal(), rx = new P.Recepteur();
+    // puissance moyenne par raie, −75 à +75 kHz
+    const spectre = s => { const o = new Float64Array(NF), a = new Float64Array(NF), b = new Float64Array(NF); let n = 0; for (let d = 0; d + NF <= P.FS; d += 2 * NF, n++) { for (let i = 0; i < NF; i++) { const f = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / NF); a[i] = s.re[d + i] * f; b[i] = s.im[d + i] * f; } w.NBTV.fft(a, b); for (let i = 0; i < NF; i++) { o[(i + NF / 2) % NF] += a[i] * a[i] + b[i] * b[i]; } } return Float32Array.from(o.subarray(NF / 8, NF - NF / 8 + 1), v => v / n); };
+    self.onmessage = e => {
+        const d = e.data, t = performance.now();
+        if (d.rvba) { const ph = tx.trame(C.coderPyramide(C.deRVBA(d.rvba, 320, 240), [P.BP, P.B0, P.B1, P.B2])).phase, x = { re: Float64Array.from(ph, v => COS[v]), im: Float64Array.from(ph, v => COS[(v + 49152) & 65535]) }, y = can.passer(x, d.regl), S = spectre(x), c = S.length >> 1; let tot = 0, q = S[c], k = 0; for (const v of S) { tot += v; } while (q < 0.99 * tot && k < c) { k++; q += S[c - k] + S[c + k]; } self.postMessage({ y, emis: S, recu: spectre(y), b99: (2 * k + 1) * P.FS / NF, ms: performance.now() - t }, [y.re.buffer, y.im.buffer]); return; }
+        const l = rx.pousser(d.y).map(r => { const et = [r.pic, r.socle, r.c1, r.c2], im = C.decoderPyramide(et.map(v => (v && v.ok ? v.info : null))); return { trouve: !!r.pic, ok: et.map(v => !!(v && v.ok)), poids: et.map(v => (v && v.poids !== undefined ? v.poids : -1)), n: im ? im.n : -1, l: im && im.im.l, h: im && im.im.h, rvba: im && C.versRVBA(im.im) }; });
+        self.postMessage({ recues: l, f: rx.f, cale: rx.t0 >= 0, ms: performance.now() - t });
+    };
+}
+const scr = Array.from(document.scripts).slice(0, 4).map(x => x.textContent).join('\n'), url = URL.createObjectURL(new Blob([`self.window = self;\n${scr}\n(${ouvrier})();`], { type: 'text/javascript' })), WT = new Worker(url), WR = new Worker(url);
+let marche = true, attente = 0, cpt = [0, 0, 0, 0, 0], hist = [], lent = false;
+WT.onmessage = e => { const m = e.data; spectre(m); WR.postMessage({ y: m.y }, [m.y.re.buffer, m.y.im.buffer]); }; WR.onmessage = e => { attente--; montrer(e.data); }; WT.onerror = WR.onerror = e => { $('trec').textContent = 'erreur : ' + e.message; };
+
+// ---------------------------------------------------------------- source : le film tourne en continu, recadré en 4:3
+const vid = $('vid'), cs = $('src').getContext('2d', { willReadFrequently: true }); let flux = null, t0 = performance.now();
+function source() {
+    const c = $('cam').value; if (!marche) { return; }
+    if (c !== 'mire') { if (vid.readyState >= 2 && vid.videoWidth) { const l = vid.videoWidth, h = vid.videoHeight, a = Math.min(l, h * 4 / 3), b = a * 3 / 4; cs.imageSmoothingQuality = 'high'; cs.drawImage(vid, (l - a) / 2, (h - b) / 2, a, b, 0, 0, 320, 240); } return; }
+    const t = (performance.now() - t0) / 1000, g = cs.createLinearGradient(0, 0, 0, 240); g.addColorStop(0, '#5b8fd0'); g.addColorStop(1, '#d8c7a0'); cs.fillStyle = g; cs.fillRect(0, 0, 320, 240);
+    for (let k = 0; k < 7; k++) { cs.fillStyle = ['#e6e6e6', '#d6cf2a', '#2ac4c9', '#35b84a', '#c235b5', '#c93232', '#3240c9'][k]; cs.fillRect(20 + 40 * k, 196, 40, 30); }
+    cs.strokeStyle = '#1f2937'; for (let k = 0; k < 24; k++) { cs.lineWidth = 1; cs.beginPath(); cs.moveTo(210 + k * (1.5 + k / 12), 40); cs.lineTo(210 + k * (1.5 + k / 12), 100); cs.stroke(); }
+    const x = 95 + 45 * Math.sin(t / 2), y = 100 + 12 * Math.sin(t); cs.fillStyle = '#d9a07a'; cs.beginPath(); cs.ellipse(x, y, 42, 54, 0, 0, 7); cs.fill(); cs.fillStyle = '#3b2416'; cs.beginPath(); cs.ellipse(x, y - 38, 42, 22, 0, Math.PI, 7); cs.fill(); cs.fillStyle = '#111827'; for (const s of [-15, 15]) { cs.beginPath(); cs.arc(x + s, y - 8, 5, 0, 7); cs.fill(); } cs.fillStyle = '#9b2c2c'; cs.beginPath(); cs.ellipse(x, y + 24, 14, 3 + 5 * Math.abs(Math.sin(2 * t)), 0, 0, 7); cs.fill();
+    cs.fillStyle = '#111827'; cs.font = 'bold 22px system-ui'; cs.fillText('NBTV', 210, 130); cs.font = '12px system-ui'; cs.fillText('128 × 96', 210, 148); cs.font = '9px system-ui'; cs.fillText('192 × 144 puis 320 × 240', 200, 164); cs.fillText(t.toFixed(0) + ' s', 290, 20);
+}
+$('cam').onchange = async () => {
+    if (flux) { flux.getTracks().forEach(t => t.stop()); flux = null; } vid.pause(); vid.srcObject = null; const c = $('cam').value; $('tsrc').textContent = '1 image par seconde est émise';
+    if (c === 'webcam') { try { flux = await navigator.mediaDevices.getUserMedia({ video: true }); vid.srcObject = flux; await vid.play(); } catch (e) { $('tsrc').textContent = 'webcam : ' + e.message; } }
+    if (c === 'video') { $('fic').value = ''; $('fic').click(); }
+};
+$('fic').onchange = () => { if ($('fic').files.length) { vid.src = URL.createObjectURL($('fic').files[0]); vid.loop = true; vid.play().catch(e => { $('tsrc').textContent = 'film : ' + e.message; }); } };
+const val = i => parseFloat($(i).value);
+function emettre() { if (!marche) { return; } if (attente > 2) { lent = true; return; } attente++; WT.postMessage({ rvba: cs.getImageData(0, 0, 320, 240).data, regl: { cn: val('cn'), cfo: val('cfo'), kmh: val('kmh'), mhz: val('mhz'), k: $('env').value === '' ? null : val('env'), km: val('km'), edb: val('edb'), br: $('br').checked ? { f: 1000 * val('bf'), db: val('bn') } : null } }); }
+
+// ---------------------------------------------------------------- affichage
+const COUL = { '-1': '#f87171', 0: '#fb923c', 1: '#fbbf24', 2: '#a3e635', 3: '#22c55e' };
+function caler() { const d = window.devicePixelRatio || 1; for (const id of ['src', 'rec']) { const c = $(id); c.style.width = c.width / d + 'px'; c.style.height = c.height / d + 'px'; c.style.transform = ''; const b = c.getBoundingClientRect(), x = (b.left + scrollX) * d, y = (b.top + scrollY) * d; c.style.transform = `translate(${(Math.round(x) - x) / d}px, ${(Math.round(y) - y) / d}px)`; } }
+addEventListener('resize', caler);
+function montrer(d) {
+    $('sig').textContent = d.cale ? `signal trouvé, décalage ${fr(d.f, 0)} Hz` : 'recherche du signal';
+    for (const m of d.recues) {
+        const c = $('rec'); if (m.n >= 0) { if (c.width !== m.l) { c.width = m.l; c.height = m.h; caler(); } c.getContext('2d').putImageData(new ImageData(m.rvba, m.l, m.h), 0, 0); }
+        cpt[m.n + 1]++; hist.push(m.n); hist = hist.slice(-104); m.ok.forEach((v, k) => { $('p' + k).className = v ? 'ok' : 'ko'; if (k) { const w = m.poids[k]; $('m' + k).textContent = !v ? 'illisible' : w < 0.1 ? 'lu à gauche seulement' : w > 0.9 ? 'lu à droite seulement' : `lu à gauche ${fr(100 - 100 * w, 0)} %, à droite ${fr(100 * w, 0)} %`; } });
+        $('trec').innerHTML = m.n < 0 ? `<span style="color:#f87171">${m.trouve ? 'rien de lisible' : 'pas de signal'}${cpt.slice(1).some(v => v) ? ', la précédente reste' : ''}</span>` : `${m.l} × ${m.h}, 1 image/s`; $('tot').textContent = `en 320 : ${cpt[4]}, en 192 : ${cpt[3]}, en 128 : ${cpt[2]}, en 64 : ${cpt[1]}, perdues : ${cpt[0]}` + (lent ? ' ; PC trop lent' : '');
+    }
+    lent = false; const f = $('fil').getContext('2d'); f.fillStyle = '#1e293b'; f.fillRect(0, 0, 1040, 16); hist.forEach((v, k) => { f.fillStyle = COUL[v]; f.fillRect(10 * k, 0, 9, 16); });
+}
+function spectre(m) {
+    const c = $('spec').getContext('2d'), L = 1040, H = 260, X = f => 40 + (f + 75) / 150 * (L - 50), Y = v => 30 + (Math.min(60, Math.max(-20, -v)) + 20) / 80 * (H - 60); c.clearRect(0, 0, L, H); c.font = '12px system-ui';
+    const zone = (a, b, col, t) => { c.fillStyle = col; c.fillRect(X(a), 8, X(b) - X(a), H - 34); c.fillStyle = '#e2e8f0'; c.textAlign = 'center'; c.fillText(t, X((a + b) / 2), 20); }; zone(-1, 1, '#fb923c66', '64'); for (const s of [-1, 1]) { zone(Math.min(s * 1.2, s * 7), Math.max(s * 1.2, s * 7), '#fbbf242e', '128'); zone(Math.min(s * 11, s * 23), Math.max(s * 11, s * 23), '#a3e63520', '192'); zone(Math.min(s * 24, s * 53), Math.max(s * 24, s * 53), '#22c55e20', '320'); }
+    c.strokeStyle = '#334155'; c.fillStyle = '#94a3b8'; for (let f = -70; f <= 70; f += 10) { c.beginPath(); c.moveTo(X(f), H - 26); c.lineTo(X(f), H - 21); c.stroke(); c.fillText(f + (f ? '' : ' kHz'), X(f), H - 7); } c.textAlign = 'left'; for (let v = 20; v >= -60; v -= 20) { c.fillText(v, 8, Y(v) + 4); c.beginPath(); c.moveTo(40, Y(v)); c.lineTo(L - 10, Y(v)); c.stroke(); }
+    if (!m) { return; } let mx = 0; for (const v of m.emis) { if (v > mx) { mx = v; } } for (const [d, col] of [[m.recu, '#94a3b8'], [m.emis, '#22d3ee']]) { c.strokeStyle = col; c.beginPath(); d.forEach((v, k) => c[k ? 'lineTo' : 'moveTo'](X(-75 + 150 * k / (d.length - 1)), Y(10 * Math.log10(v / mx + 1e-9)))); c.stroke(); }
+    c.fillStyle = '#22d3ee'; c.fillText('émis', 46, 38); c.fillStyle = '#94a3b8'; c.fillText('reçu', 46, 54); c.fillStyle = '#e2e8f0'; c.fillText(`99 % dans ${fr(m.b99 / 1000, 0)} kHz`, 46, 70);
+}
+function regler() {
+    const kmh = val('kmh'), km = val('km'); $('ocn').textContent = fr(val('cn'), 1) + ' dB'; $('ocfo').textContent = val('cfo') + ' Hz'; $('okmh').textContent = `${kmh} km/h, ${fr(kmh / 3.6 * val('mhz') * 1e6 / 299792458, 1)} Hz`; $('okm').textContent = km ? `+${fr(km, 1)} km, ${fr(km * 3.3356, 0)} µs` : 'aucun'; $('oedb').textContent = val('edb') + ' dB'; $('edb').disabled = !km;
+    $('obf').textContent = fr(val('bf'), 1) + ' kHz'; $('obn').textContent = val('bn') + ' dB'; $('bf').disabled = $('bn').disabled = !$('br').checked;
+}
+for (const i of ['cn', 'cfo', 'kmh', 'mhz', 'env', 'km', 'edb', 'bf', 'bn', 'br']) { $(i).oninput = regler; } regler();
+$('go').onclick = () => { marche = !marche; $('go').textContent = marche ? 'Arrêter' : 'Démarrer'; if ($('cam').value !== 'mire') { if (marche) { vid.play(); } else { vid.pause(); } } };
+$('raz').onclick = () => { cpt = [0, 0, 0, 0, 0]; hist = []; $('tot').textContent = ''; };
+caler(); spectre(null); source(); setInterval(source, 66); setInterval(emettre, 1000);
+</script>
+</body>
+</html>
