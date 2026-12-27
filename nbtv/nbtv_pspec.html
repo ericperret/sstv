@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<!--
+================================================================================
+  Nom        : nbtv_pspec.html
+  Projet     : JPEG2DVB - NBTV numérique bande étroite
+  Objet      : spécification de l'émission NBTV « GMSK en poupées » : trame, codes,
+               repères, phases, image, vecteurs de contrôle
+  Auteur     : Eric PERRET
+  Date       : 2026-12-27
+  Version    : 0.1
+  Plateforme : navigateur récent, sans librairie ni serveur ; un seul fichier
+               (nbtv_ptx.js 0.1 et nbtv_pcod.js 0.2 inclus)
+  Notes      : décrit le signal de nbtv_poupees.html 0.3. Les tables et les vecteurs
+               sont calculés à l'ouverture et comparés aux valeurs figées dans la page.
+  Licence    : CC BY-NC 4.0
+  Historique : 0.1  2026-12-27  création
+================================================================================
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NBTV — spécification de l'émission en poupées 0.1</title>
+<style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.55 system-ui, sans-serif; background: #0f172a; color: #e2e8f0; }
+    header { padding: 8px 16px; background: #1e293b; border-bottom: 1px solid #334155; } header b { color: #f59e0b; } header small { color: #94a3b8; }
+    main { max-width: 980px; margin: 0 auto; padding: 8px 16px 48px; }
+    h2 { font-size: 20px; margin: 34px 0 8px; padding-top: 10px; border-top: 1px solid #334155; } h3 { font-size: 16px; margin: 20px 0 4px; color: #fbbf24; } p { margin: 6px 0; } ul, ol { margin: 6px 0; padding-left: 22px; } li { margin: 3px 0; }
+    .t { overflow-x: auto; margin: 10px 0; } table { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14.5px; } th, td { border: 1px solid #334155; padding: 5px 9px; text-align: left; vertical-align: top; } th { background: #1e293b; }
+    code, pre { font: 14px/1.5 ui-monospace, Consolas, monospace; } code { color: #a5f3fc; } pre { background: #111827; border: 1px solid #334155; padding: 10px 12px; overflow-x: auto; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    svg { display: block; width: 100%; height: auto; background: #111827; border: 1px solid #334155; margin: 10px 0; } svg text { fill: #e2e8f0; font: 13px system-ui, sans-serif; }
+    nav { columns: 2; font-size: 15px; margin: 12px 0; } a { color: #7dd3fc; text-decoration: none; } nav a { display: block; padding: 2px 0; }
+    .ok { color: #4ade80; } .ko { color: #f87171; } button { font: inherit; font-size: 14px; padding: 2px 9px; background: #334155; color: #e2e8f0; border: 1px solid #475569; border-radius: 4px; cursor: pointer; }
+    @media (max-width: 600px) { nav { columns: 1; } }
+    @media print { body, header { background: #fff; color: #000; } main { max-width: none; } th, pre, svg { background: #fff; } code, h3, header b, header small, a { color: #000; } svg text { fill: #000; } button, nav { display: none; } h2, tr, svg { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<header><b>NBTV, spécification de l'émission en poupées</b> nbtv_pspec.html 0.1 du 2026-12-27 <small id="ver"></small></header>
+<main>
+<p>L'émetteur envoie une image par seconde, en quatre tailles à la fois. Une seule porteuse, d'amplitude constante, porte les quatre : seule sa phase varie, l'ampli peut être saturé.</p>
+<p id="bilan"></p>
+<nav><a href="#s1">1. Les quatre étages</a><a href="#s2">2. Trame</a><a href="#s3">3. Codage des bits</a><a href="#s4">4. Pic</a><a href="#s5">5. Socle et côtés</a><a href="#s6">6. Somme des phases et sortie</a><a href="#s7">7. Image</a><a href="#s8">8. Tables</a><a href="#s9">9. Vecteurs de contrôle</a><a href="#s10">10. Ce qui valide un émetteur</a></nav>
+
+<h2 id="s1">1. Les quatre étages</h2>
+<div class="t"><table id="te"></table></div>
+<p>Chaque étage complète l'image du précédent. Le récepteur affiche la plus grande image dont tous les étages sont lus.</p>
+<svg id="plan" viewBox="0 0 940 170" role="img" aria-label="Place des étages en fréquence"></svg>
+<p>La modulation de phase fait des moitiés gauche et droite miroirs l'une de l'autre : chacune porte tout. 99 % de la puissance de l'émission tient dans environ 93 kHz. Le pic et le socle seuls tiennent à 93 % dans 15 kHz et à 99 % dans 23,5 kHz.</p>
+<p>Seuils mesurés sur 10 à 12 images par point, bruit seul, C/N compté dans 15 kHz : 64 × 48 à -3 dB, 128 × 96 à 2 dB, 192 × 144 à 16 dB, 320 × 240 entre 20 et 21 dB.</p>
+
+<h2 id="s2">2. Trame</h2>
+<ul>
+    <li>Une trame dure 1 s, soit 200 000 échantillons à 200 kHz. Les trames s'enchaînent sans silence et sans coupure de phase.</li>
+    <li>Une trame porte une image. Les images ne dépendent pas les unes des autres.</li>
+    <li>Le premier symbole de chaque étage est placé à l'échantillon 480, pour laisser entrer les filtres. Tout ce qui déborde d'une trame s'ajoute à la suivante.</li>
+    <li>Il n'y a ni en-tête ni numéro de trame : les repères du pic donnent le début de trame et la fréquence.</li>
+</ul>
+
+<h2 id="s3">3. Codage des bits</h2>
+<p>Les quatre étages suivent la même chaîne. Tout repart de zéro à chaque trame et à chaque étage. Les octets partent bit de poids fort en premier.</p>
+<div class="t"><table id="tc"></table></div>
+<h3>Étape 1, protection</h3>
+<ul>
+    <li><b>Pic :</b> CRC 16, polynôme <code>0x1021</code>, valeur de départ <code>0xFFFF</code>, calculé sur les 1 000 bits et ajouté derrière, poids fort en premier.</li>
+    <li><b>Socle et côtés :</b> Reed-Solomon (204,188) de JPEG2DVB, corps <code>0x11D</code>, racines λ<sup>0</sup> à λ<sup>15</sup>. Les octets sont coupés en paquets de 188, le dernier est plus court ; 16 octets de parité suivent chaque paquet. Un paquet court se calcule comme un paquet complété par des zéros en tête, non émis.</li>
+</ul>
+<h3>Étape 2, dispersion</h3>
+<p>Registre de 15 bits, départ <code>0x4A80</code>. À chaque bit : <code>f = r[13] xor r[14]</code>, <code>r = (r &lt;&lt; 1 | f) and 0x7FFF</code>, sortie = <code>bit xor f</code>. La parité et le CRC sont dispersés aussi.</p>
+<h3>Étape 3, convolutif</h3>
+<p>K = 7, rendement 1/2, 6 zéros ajoutés à la fin. Registre de 7 bits, le bit neuf entre par le poids faible. Deux bits sortent dans cet ordre : parité de <code>r and 133</code>, puis parité de <code>r and 171</code> (octal).</p>
+<h3>Étape 4, poinçonnage</h3>
+<p>Sur n bits, m sont gardés, régulièrement répartis. Accumulateur a = 0 au départ ; à chaque bit, <code>a = a + m</code> ; si <code>a ≥ n</code>, le bit est gardé et <code>a = a − n</code>.</p>
+<h3>Étape 5, mélange</h3>
+<p>Le bit de rang i part au rang p(i). La table p se construit ainsi : p(i) = i, puis pour i de m − 1 à 1, tirer <code>s = 1664525·s + 1013904223 (modulo 2^32)</code>, prendre <code>j = (s·(i + 1)) &gt;&gt; 32</code> et échanger p(i) et p(j). Le premier s est la graine de l'étage.</p>
+<h3>Étape 6, accumulateur</h3>
+<p>Pic et socle seulement : chaque bit émis est le ou exclusif de tous les bits mélangés jusqu'à lui. Les repères ne passent pas dans l'accumulateur.</p>
+
+<h2 id="s4">4. Pic</h2>
+<ul>
+    <li><b>Symboles :</b> 1 600 par trame, 125 échantillons chacun. d(k) = +1 pour un bit 0, −1 pour un bit 1. Les 96 places de repères prennent la valeur de la <a href="#s8">table</a> ; les 1 504 bits remplissent les autres, dans l'ordre.</li>
+    <li><b>Marches :</b> a(k) = d(k)·d(k − 1). Chaque marche fait tourner la phase d'un quart de tour, vers l'avant si a = +1, vers l'arrière si a = −1.</li>
+    <li><b>Rampe :</b> GMSK, BT = 0,5, étalée sur 3 symboles, soit 375 échantillons. Rampe q(i) = ¼ de tour × ( G(0) + … + G(i − 1) + G(i)/2 ) / ΣG, avec G(i) = Q(c·(t − ½)) − Q(c·(t + ½)), t = (i + ½)/125 − 3/2, c = π/√(ln 2), Q(x) = ½·erfc(x/√2).</li>
+    <li><b>Phase :</b> φ(125·k + i) = quarts + a(k)·q(i) + a(k − 1)·q(125 + i) + a(k − 2)·q(250 + i), où « quarts » est la somme des marches a(k − 3) et plus anciennes, en quarts de tour.</li>
+    <li><b>Mise en route :</b> d = +1 et trois marches +1 avant la première trame. Ensuite, l'état passe d'une trame à la suivante.</li>
+</ul>
+
+<h2 id="s5">5. Socle et côtés</h2>
+<ul>
+    <li><b>Symboles :</b> deux bits par symbole, I puis Q ; bit 0 = +1, bit 1 = −1. Un symbole sur 20 (socle, côté 1) ou sur 40 (côté 2) est un repère, au milieu de chaque groupe : rang 10, 30, 50… ou 20, 60, 100…</li>
+    <li><b>Filtre :</b> racine de cosinus surélevé h, longue de 24 symboles (24·N + 1 points), somme des carrés égale à 1.</li>
+    <li><b>Ondulation :</b> θ(n) = A·√N·[ I(n)·cos(2π·f·(n − 480)/200 000) − Q(n)·sin(2π·f·(n − 480)/200 000) ] en radians, avec I(n) = Σ I<sub>k</sub>·h(n − 480 − k·N), Q(n) de même. N est le nombre d'échantillons par symbole.</li>
+    <li>Les trois sous-porteuses font un nombre entier de tours par trame : leur table de sinus de 400 points n'est jamais remise à zéro.</li>
+</ul>
+<div class="t"><table id="ts"></table></div>
+<p>L'amplitude du socle laisse exactement 30 % de la puissance au pic. Les côtés en prennent 8 % à eux deux.</p>
+
+<h2 id="s6">6. Somme des phases et sortie</h2>
+<pre>phase(n) = φ pic(n − 480) + θ socle(n) + θ côté 1(n) + θ côté 2(n)      modulo 1 tour
+I(n) = cos(phase(n))     Q(n) = sin(phase(n))</pre>
+<p>Une fréquence plus haute que la porteuse correspond à une phase qui avance. L'amplitude est constante. Une carte qui travaille plus vite que 200 kHz interpole la phase, pas I et Q.</p>
+
+<h2 id="s7">7. Image</h2>
+<h3>Plans</h3>
+<ul>
+    <li>Entrée 320 × 240, 4:3. Y = 0,299·R + 0,587·V + 0,114·B ; Cb = 128 − 0,168736·R − 0,331264·V + 0,5·B ; Cr = 128 + 0,5·R − 0,418688·V − 0,081312·B. Cb et Cr sont moyennés par carrés de 2 × 2.</li>
+    <li>Tailles : 64 × 48 (Y seul), 128 × 96, 192 × 144, 320 × 240.</li>
+</ul>
+<h3>Pyramide</h3>
+<ol>
+    <li>L'image 320 × 240 est réduite à la taille de l'étage.</li>
+    <li>La prédiction est l'image <b>décodée</b> de l'étage du dessous, agrandie. Pour la vignette, c'est un gris uniforme : 128 partout.</li>
+    <li>La différence est codée dans la place disponible : 125, 688, 1 175 ou 3 760 octets.</li>
+    <li>L'émetteur décode ce qu'il vient de coder, pour préparer l'étage du dessus.</li>
+</ol>
+<p>Agrandissement et réduction : Lanczos sur 3 lobes, horizontal puis vertical, de n vers m points. Avec r = n/m et e = max(1, r), le point j lit autour de x = (j + ½)·r − ½ avec les poids L((k − x)/e), L(u) = 3·sin(πu)·sin(πu/3)/(πu)² pour |u| &lt; 3 ; somme des poids ramenée à 1, bords répétés, résultat borné entre 0 et 255. L'agrandissement est imposé, il doit être le même des deux côtés ; la réduction est libre.</p>
+<h3>Blocs et pas</h3>
+<ul>
+    <li>DCT 8 × 8 orthonormée. Blocs de gauche à droite puis de haut en bas ; plan Y entier, puis Cb, puis Cr.</li>
+    <li>Le premier octet du paquet donne q, de 0 à 95. Pas = 2·2<sup>q/12</sup> pour Y, 1,15 fois plus pour Cb et Cr.</li>
+    <li>Niveau codé = partie entière de |coefficient|/pas + 0,32 (0,42 pour le premier coefficient). Le codeur prend le plus petit q qui tient dans la place, par dichotomie : 7 essais au plus.</li>
+    <li>Valeur décodée = (|niveau| − 0,06)·pas, avec le signe. L'image décodée est bornée entre 0 et 255.</li>
+</ul>
+<h3>Suite des décisions, pour chaque bloc</h3>
+<p>« Bit » : décision codée avec la case de contexte donnée. « Brut » : bit sans contexte. t vaut 0 pour Y, 256 pour Cb et Cr. Les contextes ne sont pas remis à zéro entre les plans.</p>
+<ol>
+    <li>Bloc non vide ? Bit, case t + (bloc de gauche non vide) + (bloc du dessus non vide). Vide : bloc suivant.</li>
+    <li>Coefficients dans l'ordre en zigzag de la <a href="#s8">table</a>, i de 0 à 63. Bande b selon colonne + ligne : 0, 1, 2 à 3, 4 à 5, 6 à 8, 9 et plus, soit b = 0 à 5. Voisinage w = min(4, M(gauche) + M(dessus) + partie entière de M(diagonale)/2), où M = min(2, |niveau|) des coefficients déjà passés dans le bloc.</li>
+    <li>Niveau non nul ? Bit, case t + 8 + 8·b + w. Sauté si i = 63 et que tout le reste était nul. Nul : coefficient suivant.</li>
+    <li>Niveau plus grand que k ? pour k = 1, 2, 3… jusqu'à la réponse non, 11 questions au plus. Bit, case t + 64 + 8·min(b, 3) + min(w, 3) + 32·min(k − 1, 2).</li>
+    <li>Niveau d'au moins 12 : r = niveau − 11, e = nombre de bits de r moins 1. En brut : e fois 1, un 0, puis les e bits bas de r, poids fort en premier.</li>
+    <li>Signe : brut, 1 pour négatif.</li>
+    <li>Dernier coefficient non nul du bloc ? Bit, case t + 192 + min(7, partie entière de z/2) + 8·b, z étant le nombre de niveaux non nuls déjà codés dans le bloc, celui-ci compris. Sauté si i = 63. Oui : bloc suivant.</li>
+</ol>
+<h3>Codeur arithmétique</h3>
+<ul>
+    <li>Chaque case garde deux probabilités du bit 0 sur 16 bits, P et L, à 32 768 au début du paquet. Après un bit 0 : P += (65535 − P) &gt;&gt; 4, L += (65535 − L) &gt;&gt; 6. Après un bit 1 : P −= P &gt;&gt; 4, L −= L &gt;&gt; 6.</li>
+    <li>Bas = 0 et étendue = <code>0xFFFFFFFF</code> au départ. Coupure = (étendue &gt;&gt; 16)·(((P + L) &gt;&gt; 1) or 1). Bit 0 : étendue = coupure. Bit 1 : bas += coupure, étendue −= coupure.</li>
+    <li>Bit brut : étendue = étendue &gt;&gt; 1 ; si 1, bas += étendue.</li>
+    <li>Tant que l'étendue est sous 2<sup>24</sup> : étendue × 256 et sortie de l'octet haut de bas, retenue propagée. En fin de paquet, 5 octets sortent. Le premier octet sorti est toujours 0, il est émis. Le reste du paquet est rempli de zéros.</li>
+</ul>
+<h3>Lissage des bords de blocs, après décodage</h3>
+<p>Bords verticaux de tout le plan, puis bords horizontaux, si un des deux blocs voisins est non vide. Les quatre points à cheval sur le bord sont p1, p0, q0, q1. Rien si |q0 − p0| &gt; 1,2·pas, |p1 − p0| &gt; 0,5·pas ou |q1 − q0| &gt; 0,5·pas. Sinon e = (3·(q0 − p0) + p1 − q1)/8, borné à ± 0,5·pas ; p0 += e, q0 −= e, p1 += e/4, q1 −= e/4.</p>
+
+<h2 id="s8">8. Tables</h2>
+<h3>Repères du pic : rang du premier symbole et quatre signes</h3><pre id="r0"></pre>
+<h3>Repères du socle et des côtés</h3><p>Un chiffre par repère, 2·I + Q en bits. Tirage de l'étape 5, graine de l'étage + 40, un tirage pour I puis un pour Q : bit 0 si s &lt; 2<sup>31</sup>.</p><pre id="r1"></pre>
+<h3>Zigzag : 8·ligne + colonne</h3><pre id="zz"></pre>
+<h3>Polynôme générateur Reed-Solomon, du plus haut degré au plus bas</h3><pre id="gen"></pre>
+<h3>Rampe GMSK, en 65 536<sup>e</sup> de tour, un point sur 25</h3><pre id="ramp"></pre>
+<h3>Début des tables de mélange, p(0) à p(9)</h3><pre id="perm"></pre>
+
+<h2 id="s9">9. Vecteurs de contrôle</h2>
+<p>Deux trames à la suite, depuis la mise en route. Bits d'entrée : tirage de l'étape 5, graine 100 pour le pic, 101 pour le socle, 102 et 103 pour les côtés, bit 1 si s ≥ 2<sup>31</sup>, sans reprise entre les deux trames. CRC-32 usuel (celui des fichiers zip), un octet par bit ou par symbole ; symboles du pic : 0 pour +1, 1 pour −1. « Début » : les 48 premiers bits en hexadécimal, ou les 24 premiers symboles. La colonne « Contrôle » compare le calcul fait par votre navigateur à la valeur figée.</p>
+<div class="t"><table id="tv"></table></div>
+<h3>Phase de sortie, en 65 536<sup>e</sup> de tour</h3>
+<div class="t"><table id="tp"></table></div>
+<h3>Image d'essai</h3>
+<p>320 × 240. R = ⌊255·x/319⌋, V = ⌊255·y/239⌋, B = 255 − R ; disque (x − 110)² + (y − 120)² &lt; 3 600 en (217, 160, 122) ; pour x ≥ 200 et y &lt; 120, barres : 255 si ⌊x/4⌋ est impair, sinon 0.</p>
+<div class="t"><table id="ti"></table></div>
+
+<h2 id="s10">10. Ce qui valide un émetteur</h2>
+<ul>
+    <li><b>Bits et symboles :</b> identiques aux vecteurs, sans exception.</li>
+    <li><b>Phase de sortie :</b> écart efficace de 0,5° au plus, 2° au plus en pointe, par rapport au calcul exact.</li>
+    <li><b>Image :</b> le paquet doit se relire avec le décodeur de référence. Il peut différer du paquet de référence, car les arrondis de la DCT sont libres.</li>
+</ul>
+</main>
+<script>
+/*******************************************************************************
+ * Nom        : nbtv_ptx.js
+ * Projet     : JPEG2DVB - NBTV numérique bande étroite
+ * Objet      : émetteur NBTV « poupées » écrit étape par étape, d'après la
+ *              spécification nbtv_pspec.html ; une fonction par étape, sorties
+ *              intermédiaires gardées pour servir de vecteurs de contrôle
+ * Auteur     : Eric PERRET
+ * Date       : 2026-12-27
+ * Version    : 0.1
+ * Plateforme : navigateur ou Node.js, sans librairie ; sans autre fichier
+ * Licence    : CC BY-NC 4.0
+ * Historique : 0.1  2026-12-27  création, même signal que nbtv_pmod.js 0.3
+ ******************************************************************************/
+(function (racine) {
+    'use strict';
+    const enNode = typeof module !== 'undefined' && module.exports, VERSION = '0.1';
+    const FE = 200000;                    // échantillons par seconde et par trame
+    const RETARD = 480;                   // échantillons entre le début de trame et le premier symbole
+
+    // ------------------------------------------------------------------ tirage : s ← 1664525·s + 1013904223 (modulo 2^32)
+    function tirage(graine) {
+        let s = graine >>> 0;
+        return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s; };
+    }
+
+    // ------------------------------------------------------------------ étape 1 : contrôle CRC 16 (pic)
+    function ajouterCRC(bits) {
+        let c = 0xFFFF;
+        for (const v of bits) { const h = (c >> 15) ^ v; c = (c << 1) & 0xFFFF; if (h) { c ^= 0x1021; } }
+        const o = new Uint8Array(bits.length + 16); o.set(bits);
+        for (let i = 0; i < 16; i++) { o[bits.length + i] = (c >> (15 - i)) & 1; }
+        return o;
+    }
+
+    // ------------------------------------------------------------------ étape 1 : Reed-Solomon (socle et côtés)
+    const EXP = new Uint8Array(255), LOG = new Uint8Array(256);
+    for (let i = 0, x = 1; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 256) { x ^= 0x11D; } }
+    const mul = (a, b) => (a && b ? EXP[(LOG[a] + LOG[b]) % 255] : 0);
+    const GEN = (() => { let g = [1]; for (let i = 0; i < 16; i++) { const n = new Array(g.length + 1).fill(0); g.forEach((v, j) => { n[j] ^= v; n[j + 1] ^= mul(v, EXP[i]); }); g = n; } return g; })();
+    // paquets de 188 octets, le dernier plus court ; 16 octets de parité derrière chacun
+    function ajouterRS(bits) {
+        const o = [];
+        for (let d = 0; d < bits.length; d += 1504) {
+            const p = bits.subarray(d, Math.min(bits.length, d + 1504)), r = new Uint8Array(16);
+            for (let i = 0; i < p.length; i += 8) {
+                let v = 0; for (let k = 0; k < 8; k++) { v = 2 * v + p[i + k]; }
+                const f = v ^ r[0]; for (let j = 0; j < 16; j++) { r[j] = (j < 15 ? r[j + 1] : 0) ^ mul(f, GEN[j + 1]); }
+            }
+            for (const v of p) { o.push(v); }
+            for (const v of r) { for (let k = 7; k >= 0; k--) { o.push((v >> k) & 1); } }
+        }
+        return Uint8Array.from(o);
+    }
+
+    // ------------------------------------------------------------------ étape 2 : dispersion 1 + x^14 + x^15
+    function disperser(bits) {
+        let r = 0x4A80;
+        return bits.map(v => { const f = ((r >> 13) ^ (r >> 14)) & 1; r = ((r << 1) | f) & 0x7FFF; return v ^ f; });
+    }
+
+    // ------------------------------------------------------------------ étape 3 : convolutif K = 7, 133 puis 171, 6 zéros de fin
+    const parite = v => { let p = 0; while (v) { p ^= v & 1; v >>= 1; } return p; };
+    function convolutif(bits) {
+        const n = bits.length + 6, o = new Uint8Array(2 * n); let r = 0;
+        for (let i = 0; i < n; i++) { r = ((r << 1) | (i < bits.length ? bits[i] : 0)) & 127; o[2 * i] = parite(r & 0o133); o[2 * i + 1] = parite(r & 0o171); }
+        return o;
+    }
+
+    // ------------------------------------------------------------------ étape 4 : poinçonnage, m bits gardés sur n, régulièrement répartis
+    function poinconner(bits, m) {
+        const n = bits.length, o = new Uint8Array(m); let a = 0, k = 0;
+        for (let i = 0; i < n; i++) { a += m; if (a >= n) { a -= n; o[k++] = bits[i]; } }
+        return o;
+    }
+
+    // ------------------------------------------------------------------ étape 5 : mélange, le bit i part au rang p(i)
+    function permutation(m, graine) {
+        const p = Uint16Array.from({ length: m }, (_, i) => i), t = tirage(graine);
+        for (let i = m - 1; i > 0; i--) { const j = Math.floor(t() * (i + 1) / 4294967296), v = p[i]; p[i] = p[j]; p[j] = v; }
+        return p;
+    }
+    function melanger(bits, p) { const o = new Uint8Array(bits.length); bits.forEach((v, i) => { o[p[i]] = v; }); return o; }
+
+    // ------------------------------------------------------------------ étape 6 : accumulateur (pic et socle)
+    function accumuler(bits) { let a = 0; return bits.map(v => (a ^= v)); }
+
+    // ------------------------------------------------------------------ les quatre étages
+    const ETAGES = [
+        { nom: 'pic', bits: 1000, crc: true, graine: 5, acc: true, ns: 1600, sps: 125 },
+        { nom: 'socle', bits: 5504, graine: 6, acc: true, ns: 5000, sps: 40, fp: 4000, arrondi: 0.15, pas: 20, amp: 1.0026388049125672 },
+        { nom: 'côté 1', bits: 9400, graine: 7, acc: false, ns: 10000, sps: 20, fp: 17000, arrondi: 0.2, pas: 20, amp: Math.sqrt(0.034) },
+        { nom: 'côté 2', bits: 30080, graine: 8, acc: false, ns: 25000, sps: 8, fp: 38500, arrondi: 0.15, pas: 40, amp: Math.sqrt(0.05) }
+    ];
+    // repères du pic : 24 groupes de 4 signes
+    (e => {
+        const t = tirage(29); e.pos = []; e.repere = new Int8Array(e.ns);
+        for (let g = 0; g < 24; g++) { const p = 66 * g + 10 + Math.floor(t() * 56 / 4294967296); e.pos.push(p); for (let i = 0; i < 4; i++) { e.repere[p + i] = t() < 2147483648 ? 1 : -1; } }
+        e.m = e.ns - 96;
+    })(ETAGES[0]);
+    // repères du socle et des côtés : un symbole tous les « pas », au milieu ; bits I et Q tirés
+    for (const e of ETAGES.slice(1)) {
+        const t = tirage(e.graine + 40); e.repI = new Uint8Array(e.ns / e.pas); e.repQ = new Uint8Array(e.ns / e.pas);
+        for (let k = 0; k < e.ns / e.pas; k++) { e.repI[k] = t() < 2147483648 ? 0 : 1; e.repQ[k] = t() < 2147483648 ? 0 : 1; }
+        e.m = 2 * (e.ns - e.ns / e.pas); e.h = racineCosinus(e.sps, e.arrondi);
+    }
+    for (const e of ETAGES) { e.p = permutation(e.m, e.graine); }
+
+    // ------------------------------------------------------------------ codage d'un étage, toutes les sorties gardées
+    function coder(e, info) {
+        const o = { info }; o.protege = e.crc ? ajouterCRC(info) : ajouterRS(info); o.disperse = disperser(o.protege); o.convolutif = convolutif(o.disperse);
+        o.poinconne = poinconner(o.convolutif, e.m); o.melange = melanger(o.poinconne, e.p); o.emis = e.acc ? accumuler(o.melange) : o.melange; return o;
+    }
+
+    // ------------------------------------------------------------------ étape 7 : symboles, repères compris (bit 0 = +1, bit 1 = −1)
+    function signesPic(bits) { const e = ETAGES[0], d = new Int8Array(e.ns); let i = 0; for (let k = 0; k < e.ns; k++) { d[k] = e.repere[k] || (bits[i++] ? -1 : 1); } return d; }
+    // symbole = 2·I + Q
+    function symboles(e, bits) { const s = new Uint8Array(e.ns); let i = 0; for (let k = 0; k < e.ns; k++) { if (k % e.pas === e.pas / 2) { const r = (k - e.pas / 2) / e.pas; s[k] = 2 * e.repI[r] + e.repQ[r]; } else { s[k] = 2 * bits[2 * i] + bits[2 * i + 1]; i++; } } return s; }
+
+    // ------------------------------------------------------------------ étape 8 : phase du pic, GMSK BT 0,5 sur 3 symboles
+    function erfc(x) {                    // approximation à 1,2e-7 près
+        const z = Math.abs(x), t = 1 / (1 + z / 2), c = [-1.26551223, 1.00002368, 0.37409196, 0.09678418, -0.18628806, 0.27886807, -1.13520398, 1.48851587, -0.82215223, 0.17087277]; let s = 0; for (let i = 9; i >= 0; i--) { s = s * t + c[i]; }
+        const r = t * Math.exp(-z * z + s); return x >= 0 ? r : 2 - r;
+    }
+    const IMPULSION = (() => {            // rampe de 0 à 1/4 de tour en 375 échantillons
+        const k = Math.PI / Math.sqrt(Math.log(2)), q = x => erfc(x / Math.SQRT2) / 2, g = Array.from({ length: 375 }, (_, i) => { const t = (i + 0.5) / 125 - 1.5; return q(k * (t - 0.5)) - q(k * (t + 0.5)); }), s = g.reduce((a, b) => a + b, 0); let c = 0;
+        return Float64Array.from(g, v => { const r = (c + v / 2) / s / 4; c += v; return r; });
+    })();
+    // etat : { quarts, a: 3 dernières marches, d: dernier signe }, gardé d'une trame à la suivante ; résultat en tours
+    const depart = () => ({ quarts: 0, a: [1, 1, 1], d: 1 });
+    function phasePic(d, etat) {
+        const o = new Float64Array(FE);
+        for (let k = 0; k < 1600; k++) {
+            const marche = d[k] * etat.d; etat.d = d[k]; etat.quarts = (etat.quarts + etat.a[2] + 4) % 4; etat.a = [marche, etat.a[0], etat.a[1]];
+            for (let i = 0; i < 125; i++) { o[125 * k + i] = etat.quarts / 4 + etat.a[0] * IMPULSION[i] + etat.a[1] * IMPULSION[125 + i] + etat.a[2] * IMPULSION[250 + i]; }
+        }
+        return o;
+    }
+
+    // ------------------------------------------------------------------ étape 9 : ondulation d'un étage, en tours
+    function racineCosinus(sps, r) {      // 24 symboles, énergie 1
+        const n = 24 * sps + 1, h = new Float64Array(n); let e = 0;
+        for (let i = 0; i < n; i++) { const t = (i - 12 * sps) / sps, d = 4 * r * t; if (!t) { h[i] = 1 - r + 4 * r / Math.PI; } else if (Math.abs(Math.abs(d) - 1) < 1e-9) { h[i] = r / Math.SQRT2 * ((1 + 2 / Math.PI) * Math.sin(Math.PI / 4 / r) + (1 - 2 / Math.PI) * Math.cos(Math.PI / 4 / r)); } else { h[i] = (Math.sin(Math.PI * t * (1 - r)) + d * Math.cos(Math.PI * t * (1 + r))) / (Math.PI * t * (1 - d * d)); } e += h[i] * h[i]; }
+        return h.map(v => v / Math.sqrt(e));
+    }
+    // ajoute l'ondulation des symboles s dans o ; symbole k centré à l'échantillon RETARD + k·sps
+    function onduler(o, e, s) {
+        const g = e.amp * Math.sqrt(e.sps) / (2 * Math.PI), re = new Float64Array(o.length), im = new Float64Array(o.length), D = 12 * e.sps;
+        for (let k = 0; k < e.ns; k++) { const a = s[k] & 2 ? -g : g, b = s[k] & 1 ? -g : g, c = RETARD + k * e.sps - D; for (let i = 0; i < e.h.length; i++) { re[c + i] += a * e.h[i]; im[c + i] += b * e.h[i]; } }
+        for (let n = 0; n < o.length; n++) { const w = 2 * Math.PI * (((n - RETARD) * e.fp / FE) % 1); o[n] += re[n] * Math.cos(w) - im[n] * Math.sin(w); }
+    }
+
+    // ------------------------------------------------------------------ étape 10 : somme des phases, sans coupure d'une trame à l'autre
+    class Emetteur {
+        constructor() { this.etat = depart(); this.resteP = new Float64Array(RETARD); this.resteO = new Float64Array(2 * RETARD); }
+        // paquets : quatre tableaux de bits → { etages: sorties de chaque étape, phase: 200 000 valeurs en tours, de 0 à 1 }
+        trame(paquets) {
+            const et = ETAGES.map((e, i) => coder(e, paquets[i])); et[0].symboles = signesPic(et[0].emis); for (let i = 1; i < 4; i++) { et[i].symboles = symboles(ETAGES[i], et[i].emis); }
+            const pic = phasePic(et[0].symboles, this.etat), o = new Float64Array(FE + 2 * RETARD); for (let i = 1; i < 4; i++) { onduler(o, ETAGES[i], et[i].symboles); }
+            const phase = new Float64Array(FE); for (let n = 0; n < FE; n++) { const v = (n < RETARD ? this.resteP[n] : pic[n - RETARD]) + o[n] + (n < 2 * RETARD ? this.resteO[n] : 0); phase[n] = v - Math.floor(v); }
+            this.resteP = pic.slice(FE - RETARD); this.resteO = o.slice(FE); return { etages: et, phase };
+        }
+    }
+    const M = { VERSION, FE, RETARD, ETAGES, GEN, IMPULSION, tirage, ajouterCRC, ajouterRS, disperser, convolutif, poinconner, permutation, melanger, accumuler, coder, signesPic, symboles, phasePic, onduler, Emetteur };
+    if (enNode) { module.exports = M; } else { racine.NBTVPTX = M; }
+})(typeof window !== 'undefined' ? window : this);
+
+</script>
+<script>
+/*******************************************************************************
+ * Nom        : nbtv_pcod.js
+ * Projet     : JPEG2DVB - NBTV numérique bande étroite
+ * Objet      : image en poupées pour nbtv_poupees.html
+ *                vignette 64 x 48, noir et blanc
+ *                128 x 96, 192 x 144 puis 320 x 240 en couleur : à chaque étage, l'image
+ *                du dessous agrandie + la différence codée
+ *              différence : DCT 8 x 8, pas ajusté pour remplir le débit, codage
+ *              arithmétique binaire adaptatif ; chaque image est indépendante
+ * Auteur     : Eric PERRET
+ * Date       : 2026-12-27
+ * Version    : 0.2
+ * Plateforme : navigateur ou Node.js, sans librairie ; sans autre fichier
+ * Licence    : CC BY-NC 4.0
+ * Historique : 0.1  2026-12-27  création
+ *              0.2  2026-12-27  vignette 64 x 48 noir et blanc, tous les étages au même
+ *                               codec ; lissage des bords de blocs
+ ******************************************************************************/
+(function (racine) {
+    'use strict';
+    const enNode = typeof module !== 'undefined' && module.exports, VERSION = '0.2';
+    const TAILLES = [[64, 48], [128, 96], [192, 144], [320, 240]];
+    // ------------------------------------------------------------------ plans : { l, h, p: [Y, Cb, Cr] }, couleur en demi-définition
+    const lz = x => { x = Math.abs(x); if (x < 1e-9) { return 1; } if (x >= 3) { return 0; } const a = Math.PI * x; return 3 * Math.sin(a) * Math.sin(a / 3) / (a * a); }, POIDS = new Map();
+    function poids(n, m) { const c = n + '>' + m; let t = POIDS.get(c); if (t) { return t; } const r = n / m, e = Math.max(1, r); t = Array.from({ length: m }, (_, j) => { const x = (j + 0.5) * r - 0.5, d = Math.ceil(x - 3 * e), f = Math.floor(x + 3 * e), i = [], w = []; let s = 0; for (let k = d; k <= f; k++) { const v = lz((k - x) / e); if (v) { i.push(Math.max(0, Math.min(n - 1, k))); w.push(v); s += v; } } return { i: Int32Array.from(i), w: Float64Array.from(w, v => v / s) }; }); POIDS.set(c, t); return t; }
+    function tailler(p, l, h, L, H) { const a = poids(l, L), b = poids(h, H), t = new Float32Array(L * h), o = new Float32Array(L * H); for (let x = 0; x < L; x++) { const { i, w } = a[x]; for (let y = 0; y < h; y++) { let s = 0; for (let k = 0; k < w.length; k++) { s += w[k] * p[y * l + i[k]]; } t[y * L + x] = s; } } for (let y = 0; y < H; y++) { const { i, w } = b[y]; for (let x = 0; x < L; x++) { let s = 0; for (let k = 0; k < w.length; k++) { s += w[k] * t[i[k] * L + x]; } o[y * L + x] = s < 0 ? 0 : s > 255 ? 255 : s; } } return o; }
+    const redim = (im, L, H) => ({ l: L, h: H, p: [tailler(im.p[0], im.l, im.h, L, H), tailler(im.p[1], im.l / 2, im.h / 2, L / 2, H / 2), tailler(im.p[2], im.l / 2, im.h / 2, L / 2, H / 2)] });
+    function deRVBA(d, l, h) { const n = l * h, Y = new Float32Array(n), b = new Float32Array(n), r = new Float32Array(n), m = l / 2, B = new Float32Array(n / 4), R = new Float32Array(n / 4); for (let i = 0; i < n; i++) { const x = d[4 * i], y = d[4 * i + 1], z = d[4 * i + 2]; Y[i] = 0.299 * x + 0.587 * y + 0.114 * z; b[i] = 128 - 0.168736 * x - 0.331264 * y + 0.5 * z; r[i] = 128 + 0.5 * x - 0.418688 * y - 0.081312 * z; } for (let y = 0; y < h / 2; y++) { for (let x = 0; x < m; x++) { const a = 2 * y * l + 2 * x; B[y * m + x] = (b[a] + b[a + 1] + b[a + l] + b[a + l + 1]) / 4; R[y * m + x] = (r[a] + r[a + 1] + r[a + l] + r[a + l + 1]) / 4; } } return { l, h, p: [Y, B, R] }; }
+    function versRVBA(im) { const { l, h } = im, o = new Uint8ClampedArray(4 * l * h), C = [1, 2].map(k => tailler(im.p[k], l / 2, h / 2, l, h)); for (let i = 0; i < l * h; i++) { const y = im.p[0][i], b = C[0][i] - 128, r = C[1][i] - 128; o[4 * i] = y + 1.402 * r; o[4 * i + 1] = y - 0.344136 * b - 0.714136 * r; o[4 * i + 2] = y + 1.772 * b; o[4 * i + 3] = 255; } return o; }
+    // ------------------------------------------------------------------ codeur arithmétique binaire, probabilités sur 16 bits à deux vitesses
+    class Ecrire { constructor(max) { this.b = 0; this.g = 0xFFFFFFFF; this.o = []; this.c = 0; this.n = 1; this.max = max; }
+        sortir() { if (this.b < 0xFF000000 || this.b > 0xFFFFFFFF) { const r = this.b > 0xFFFFFFFF ? 1 : 0; this.o.push((this.c + r) & 255); while (--this.n) { this.o.push((255 + r) & 255); } this.c = Math.floor(this.b / 16777216) & 255; this.n = 0; } this.n++; this.b = (this.b % 16777216) * 256; }
+        bit(m, k, v) { const x = Math.floor(this.g / 65536) * (((m[2 * k] + m[2 * k + 1]) >> 1) | 1); if (v) { this.b += x; this.g -= x; } else { this.g = x; } maj(m, k, v); while (this.g < 16777216) { this.g = this.g * 256; this.sortir(); } return v; }
+        brut(v) { this.g = Math.floor(this.g / 2); if (v) { this.b += this.g; } while (this.g < 16777216) { this.g = this.g * 256; this.sortir(); } return v; }
+        fin() { for (let i = 0; i < 5; i++) { this.sortir(); } return this.o; } }
+    class Lire { constructor(o) { this.o = o; this.i = 1; this.g = 0xFFFFFFFF; this.v = 0; for (let k = 0; k < 4; k++) { this.v = this.v * 256 + this.oct(); } }
+        oct() { return this.i < this.o.length ? this.o[this.i++] : 0; } norm() { while (this.g < 16777216) { this.g = this.g * 256; this.v = this.v * 256 + this.oct(); } }
+        bit(m, k) { const x = Math.floor(this.g / 65536) * (((m[2 * k] + m[2 * k + 1]) >> 1) | 1); let v = 0; if (this.v >= x) { this.v -= x; this.g -= x; v = 1; } else { this.g = x; } maj(m, k, v); this.norm(); return v; }
+        brut() { this.g = Math.floor(this.g / 2); let v = 0; if (this.v >= this.g) { this.v -= this.g; v = 1; } this.norm(); return v; } }
+    function maj(m, k, v) { const a = m[2 * k], b = m[2 * k + 1]; if (v) { m[2 * k] = a - (a >> 4); m[2 * k + 1] = b - (b >> 6); } else { m[2 * k] = a + ((65535 - a) >> 4); m[2 * k + 1] = b + ((65535 - b) >> 6); } }
+    // ------------------------------------------------------------------ DCT 8 x 8 orthonormée
+    const CD = Float64Array.from({ length: 64 }, (_, i) => { const u = i >> 3, x = i & 7; return (u ? 0.5 : Math.SQRT1_2 / 2) * Math.cos((2 * x + 1) * u * Math.PI / 16); }), TT = new Float64Array(64);
+    function dct(b) { for (let y = 0; y < 8; y++) { for (let u = 0; u < 8; u++) { let s = 0; for (let x = 0; x < 8; x++) { s += CD[8 * u + x] * b[8 * y + x]; } TT[8 * y + u] = s; } } for (let u = 0; u < 8; u++) { for (let v = 0; v < 8; v++) { let s = 0; for (let y = 0; y < 8; y++) { s += CD[8 * v + y] * TT[8 * y + u]; } b[8 * v + u] = s; } } }
+    function idct(b) { for (let u = 0; u < 8; u++) { for (let y = 0; y < 8; y++) { let s = 0; for (let v = 0; v < 8; v++) { s += CD[8 * v + y] * b[8 * v + u]; } TT[8 * y + u] = s; } } for (let y = 0; y < 8; y++) { for (let x = 0; x < 8; x++) { let s = 0; for (let u = 0; u < 8; u++) { s += CD[8 * u + x] * TT[8 * y + u]; } b[8 * y + x] = s; } } }
+    const ZZ = (() => { const o = []; for (let s = 0; s < 15; s++) { for (let k = 0; k <= s; k++) { const y = s & 1 ? k : s - k, x = s - y; if (x < 8 && y < 8) { o.push(8 * y + x); } } } return o; })(), BANDE = ZZ.map(z => { const s = (z >> 3) + (z & 7); return s < 2 ? s : s < 4 ? 2 : s < 6 ? 3 : s < 9 ? 4 : 5; });
+    const PASQ = q => 2 * Math.pow(2, q / 12);
+    // parcours commun au codeur et au décodeur ; F : coefficients quantifiés par plan
+    function parcourir(c, dims, F, lire) {
+        const m = new Uint16Array(2 * 512).fill(32768), bit = lire ? k => c.bit(m, k) : (k, v) => c.bit(m, k, v), brut = lire ? () => c.brut() : v => c.brut(v);
+        dims.forEach(([l, h], pl) => {
+            const L = l >> 3, H = h >> 3, plein = new Uint8Array(L * H), f = F[pl], t = pl ? 256 : 0, mag = new Uint8Array(64);
+            for (let by = 0; by < H; by++) {
+                if (c.o.length > c.max) { return; }
+                for (let bx = 0; bx < L; bx++) {
+                    const n = by * L + bx, o = 64 * n, vo = (bx ? plein[n - 1] : 0) + (by ? plein[n - L] : 0); let der = -1; if (!lire) { for (let i = 63; i >= 0; i--) { if (f[o + ZZ[i]]) { der = i; break; } } }
+                    if (!bit(t + vo, der >= 0 ? 1 : 0)) { continue; } plein[n] = 1; mag.fill(0); let nz = 0;
+                    for (let i = 0; i < 64; i++) {
+                        const z = ZZ[i], x = z & 7, y = z >> 3, w = Math.min(4, (x ? mag[z - 1] : 0) + (y ? mag[z - 8] : 0) + (x && y ? mag[z - 9] >> 1 : 0)), b = BANDE[i]; let v = lire ? 0 : f[o + z], a = Math.abs(v);
+                        if (i < 63 || nz) { if (!bit(t + 8 + 8 * b + w, a ? 1 : 0)) { continue; } }
+                        const g = t + 64 + 8 * Math.min(b, 3) + Math.min(w, 3); if (lire) { a = 1; while (a < 12 && bit(g + 32 * Math.min(a - 1, 2), 0)) { a++; } if (a === 12) { let k = 0; while (brut()) { k++; } let r = 1; while (k--) { r = 2 * r + brut(); } a += r - 1; } } else { let k = 1; while (k < 12 && bit(g + 32 * Math.min(k - 1, 2), a > k ? 1 : 0)) { k++; } if (k === 12) { const r = a - 11, e = 31 - Math.clz32(r); for (let j = 0; j < e; j++) { brut(1); } brut(0); for (let j = e - 1; j >= 0; j--) { brut((r >> j) & 1); } } }
+                        const s = brut(lire ? 0 : v < 0 ? 1 : 0); if (lire) { f[o + z] = s ? -a : a; } mag[z] = Math.min(2, a); nz++; if (i === 63 || bit(t + 192 + Math.min(7, nz >> 1) + 8 * b, i === der ? 1 : 0)) { break; }
+                    }
+                }
+            }
+        });
+    }
+    // bords de blocs : marche adoucie si elle est petite devant le pas s et si un des deux blocs a été codé
+    function lisser(o, l, h, s, f) {
+        const L = l >> 3, plein = new Uint8Array(L * (h >> 3)); for (let i = 0; i < f.length; i++) { if (f[i]) { plein[i >> 6] = 1; } } const m = 1.2 * s, c = 0.5 * s;
+        const bord = (k, d) => { const p1 = o[k - 2 * d], p0 = o[k - d], q0 = o[k], q1 = o[k + d]; if (Math.abs(q0 - p0) > m || Math.abs(p1 - p0) > c || Math.abs(q1 - q0) > c) { return; } const e = Math.max(-c, Math.min(c, (3 * (q0 - p0) + p1 - q1) / 8)); o[k - d] = p0 + e; o[k] = q0 - e; const g = e / 2; o[k - 2 * d] = p1 + g * 0.5; o[k + d] = q1 - g * 0.5; };
+        for (let y = 0; y < h; y++) { for (let x = 8; x < l; x += 8) { const n = (y >> 3) * L + (x >> 3); if (plein[n] || plein[n - 1]) { bord(y * l + x, 1); } } } for (let y = 8; y < h; y += 8) { for (let x = 0; x < l; x++) { const n = (y >> 3) * L + (x >> 3); if (plein[n] || plein[n - L]) { bord(y * l + x, l); } } }
+    }
+    const dims = (l, h, n) => [[l, h], [l / 2, h / 2], [l / 2, h / 2]].slice(0, n || 3);
+    // différence src − pred → octets (nb au plus) ; np : nombre de plans codés (1 : noir et blanc)
+    function coder(src, pred, nb, np) {
+        const D = dims(src.l, src.h, np), R = D.map(([l, h], pl) => { const o = new Float32Array(l * h), b = new Float64Array(64), a = src.p[pl], p = pred.p[pl]; for (let by = 0, n = 0; by < h; by += 8) { for (let bx = 0; bx < l; bx += 8, n += 64) { for (let i = 0; i < 64; i++) { const k = (by + (i >> 3)) * l + bx + (i & 7); b[i] = a[k] - p[k]; } dct(b); o.set(b, n); } } return o; });
+        const essai = q => { const F = R.map((r, pl) => { const o = new Int16Array(r.length), s = 1 / (PASQ(q) * (pl ? 1.15 : 1)); for (let i = 0; i < r.length; i++) { const v = r[i] * s, a = Math.floor(Math.abs(v) + (i & 63 ? 0.32 : 0.42)); if (a) { o[i] = v < 0 ? -a : a; } } return o; }), c = new Ecrire(nb + 8); parcourir(c, D, F, false); return c.fin(); };
+        let a = 0, b = 95, m = null; while (a < b) { const q = (a + b) >> 1, o = essai(q); if (o.length + 1 <= nb) { b = q; m = o; } else { a = q + 1; } } if (!m) { m = essai(b); }
+        const o = new Uint8Array(nb); o[0] = b; o.set(m.slice(0, nb - 1), 1); return o;
+    }
+    function decoder(oct, pred, np) {
+        const D = dims(pred.l, pred.h, np), F = D.map(([l, h]) => new Int16Array(l * h)), q = oct[0]; parcourir(new Lire(oct.subarray(1)), D, F, true); const b = new Float64Array(64);
+        const im = { l: pred.l, h: pred.h, p: D.map(([l, h], pl) => { const o = Float32Array.from(pred.p[pl]), f = F[pl], s = PASQ(q) * (pl ? 1.15 : 1); for (let by = 0, n = 0; by < h; by += 8) { for (let bx = 0; bx < l; bx += 8, n += 64) { let nz = false; for (let i = 0; i < 64; i++) { const v = f[n + i]; if (v) { nz = true; } b[i] = v ? (v > 0 ? v - 0.06 : v + 0.06) * s : 0; } if (!nz) { continue; } idct(b); for (let i = 0; i < 64; i++) { const k = (by + (i >> 3)) * l + bx + (i & 7), x = o[k] + b[i]; o[k] = x < 0 ? 0 : x > 255 ? 255 : x; } } } lisser(o, l, h, s, f); return o; }) }; while (im.p.length < 3) { im.p.push(pred.p[im.p.length]); } return im;
+    }
+    const enBits = o => { const b = new Uint8Array(8 * o.length); for (let i = 0; i < b.length; i++) { b[i] = (o[i >> 3] >> (7 - (i & 7))) & 1; } return b; }, enOctets = b => { const o = new Uint8Array(b.length >> 3); for (let i = 0; i < b.length; i++) { o[i >> 3] |= b[i] << (7 - (i & 7)); } return o; };
+    const GRIS = { l: 64, h: 48, p: [new Float32Array(3072).fill(128), new Float32Array(768).fill(128), new Float32Array(768).fill(128)] };
+    // im : plans 320 x 240 ; nb : bits par étage → quatre paquets de bits
+    function coderPyramide(im, nb) { const o = []; let i = null; TAILLES.forEach((t, k) => { const p = k ? redim(i, ...t) : GRIS, x = coder(k < 3 ? redim(im, ...t) : im, p, nb[k] >> 3, k ? 3 : 1); o.push(enBits(x)); if (k < 3) { i = decoder(x, p, k ? 3 : 1); } }); return o; }
+    // paquets reçus, du plus petit au plus grand (null : perdu) → plus grande image possible, null si la vignette manque
+    function decoderPyramide(b) { let i = null, n = -1; for (let k = 0; k < 4 && b[k]; k++) { i = decoder(enOctets(b[k]), k ? redim(i, ...TAILLES[k]) : GRIS, k ? 3 : 1); n = k; } return i && { im: i, n }; }
+    const M = { VERSION, TAILLES, redim, deRVBA, versRVBA, coderPyramide, decoderPyramide, coder, decoder };
+    if (enNode) { module.exports = M; } else { racine.NBTVC = M; }
+})(typeof window !== 'undefined' ? window : this);
+
+</script>
+<script>
+'use strict';
+const T = window.NBTVPTX, C = window.NBTVC, REF = {"crc":["DE1DEABD","C7F99CB9","A8366976","DC440E70","4CEB1EE2","D370A07E","A3071511","8E555EED","CFDF5A94","EF2B5110","8014A753","288FEB14","9DCBD636","7202174C","3C8A98AB","8B8C1240","D29942C0","45207727","87E3F356","3A142018","E82AE33E","F8E593EA","A33A3C52","17CE3F6B","065881CE","055B08A0","0ED98FE2","AE81611D","371BC6AE","525EF382","F197EC85","CDE5D23F","A22A27F0","D7EFB97A","F28C2A1A","12863C54","7119781D","7445834D","945CF7F7","3DFB0DE8","52C4FBAB","19D3B02E","E492B031","631CC83B","716409BD","6F39C153","54ABA310","665C756F","A49FF11E","AD3D9E40","02613031","4DF3AD50","8C8C08CF","4044D4CC","E9B5A31C","EAB62A72","09424EBE","48188EC3","A11A21B0","2D761409"],"phase":[[65528,55988,17663,58207,59554,64391,65244,48266,10844],[9236,7515,7732,24155,17853,51667,56067,16097,62461]],"image":["69BE2744","68408BCB","E241C594","44079374"]}, $ = id => document.getElementById(id), fr = (v, n) => v.toLocaleString('fr-FR', { minimumFractionDigits: n || 0, maximumFractionDigits: n || 0 }), E = T.ETAGES;
+$('ver').textContent = `nbtv_ptx.js ${T.VERSION}, nbtv_pcod.js ${C.VERSION}`;
+const table = (id, l) => { $(id).innerHTML = l.map((r, i) => `<tr>${r.map(v => `<${i ? 'td' : 'th'}>${v}</${i ? 'td' : 'th'}>`).join('')}</tr>`).join(''); };
+const NOM = ['Pic', 'Socle', 'Côté 1', 'Côté 2'], TAILLE = ['64 × 48, noir et blanc', '128 × 96', '192 × 144', '320 × 240'];
+table('te', [['Étage', 'Image', 'Bits utiles', 'Modulation', 'Symboles par seconde', 'Place']].concat(E.map((e, i) => [NOM[i], TAILLE[i], fr(e.bits), i ? 'QPSK sur sous-porteuse' : 'GMSK BT 0,5', fr(e.ns), i ? `± ${fr(e.fp / 1000, e.fp % 1000 ? 1 : 0)} kHz` : 'centre, 2 kHz'])));
+table('tc', [['Étage', 'Bits utiles', 'Après étape 1', 'Après étape 3', 'Bits gardés m', 'Graine', 'Étape 6']].concat(E.map((e, i) => { const n = e.crc ? e.bits + 16 : e.bits + 128 * Math.ceil(e.bits / 1504); return [NOM[i], fr(e.bits), `${fr(n)} (${e.crc ? 'CRC' : Math.ceil(e.bits / 1504) + ' mots'})`, fr(2 * n + 12), fr(e.m), e.graine, e.acc ? 'oui' : 'non']; })));
+table('ts', [['Étage', 'Sous-porteuse f', 'N', 'Arrondi', 'Repères par trame', 'Amplitude A (rad efficaces)']].concat(E.slice(1).map((e, i) => [NOM[i + 1], fr(e.fp) + ' Hz', e.sps, fr(e.arrondi, 2), e.repI.length, i ? `${fr(e.amp, 6)} (√${fr(e.amp * e.amp, 3)})` : fr(e.amp, 6)])));
+$('r0').textContent = E[0].pos.map(p => `${String(p).padStart(4)} ${Array.from(E[0].repere.subarray(p, p + 4), v => (v > 0 ? '+' : '−')).join('')}`).join('   ');
+$('r1').textContent = E.slice(1).map((e, i) => `${NOM[i + 1]}, ${e.repI.length} repères\n${Array.from(e.repI, (v, k) => 2 * v + e.repQ[k]).join('')}`).join('\n\n');
+const ZZ = []; for (let s = 0; s < 15; s++) { for (let k = 0; k <= s; k++) { const y = s & 1 ? k : s - k, x = s - y; if (x < 8 && y < 8) { ZZ.push(8 * y + x); } } } $('zz').textContent = ZZ.join(' '); $('gen').textContent = T.GEN.map(v => v.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+$('ramp').textContent = Array.from({ length: 15 }, (_, i) => Math.round(65536 * T.IMPULSION[25 * i])).join('  '); $('perm').textContent = E.map((e, i) => `${NOM[i].padEnd(7)} ${Array.from(e.p.subarray(0, 10)).join('  ')}`).join('\n');
+(() => { const X = f => 470 + f * 7.6, r = (a, b, y, h, c, t) => `<rect x="${X(a)}" y="${y}" width="${X(b) - X(a)}" height="${h}" fill="${c}"/><text x="${X((a + b) / 2)}" y="${y - 6}" text-anchor="middle">${t}</text>`; let s = ''; for (const m of [-1, 1]) { s += r(Math.min(m * 1.1, m * 6.9), Math.max(m * 1.1, m * 6.9), 62, 68, '#fbbf24', 'socle') + r(Math.min(m * 11, m * 23), Math.max(m * 11, m * 23), 106, 24, '#a3e635', 'côté 1') + r(Math.min(m * 24.1, m * 52.9), Math.max(m * 24.1, m * 52.9), 112, 18, '#22c55e', 'côté 2'); } s += r(-1, 1, 28, 102, '#fb923c', 'pic'); for (let f = -60; f <= 60; f += 10) { s += `<line x1="${X(f)}" y1="130" x2="${X(f)}" y2="136" stroke="#64748b"/><text x="${X(f)}" y="152" text-anchor="middle">${f}</text>`; } $('plan').innerHTML = s + '<text x="932" y="166" text-anchor="end">kHz</text>'; })();
+function vecteurs(T, C) {
+    const TC = Uint32Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) { c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; } return c; }), crc = d => { let c = 0xFFFFFFFF; for (const v of d) { c = TC[(c ^ v) & 255] ^ (c >>> 8); } return ((c ^ 0xFFFFFFFF) >>> 0).toString(16).toUpperCase().padStart(8, '0'); };
+    const hexa = o => Array.from(o, v => v.toString(16).toUpperCase().padStart(2, '0')).join(' '), tetes = d => { const o = []; for (let i = 0; i < 6; i++) { let v = 0; for (let k = 0; k < 8; k++) { v = 2 * v + d[8 * i + k]; } o.push(v); } return hexa(o); };
+    const NOMS = [['info', 'entrée', 'entree'], ['protege', '1, protection', '1_protection'], ['disperse', '2, dispersion', '2_dispersion'], ['convolutif', '3, convolutif', '3_convolutif'], ['poinconne', '4, poinçonnage', '4_poinconnage'], ['melange', '5, mélange', '5_melange'], ['emis', '6, accumulateur', '6_accumulateur'], ['symboles', 'symboles', 'symboles']];
+    const t = T.ETAGES.map((_, i) => T.tirage(100 + i)), em = new T.Emetteur(), lignes = [], phase = [], points = [0, 479, 480, 1000, 20000, 65432, 100000, 150001, 199999];
+    for (let j = 0; j < 2; j++) {
+        const s = em.trame(T.ETAGES.map((e, i) => Uint8Array.from({ length: e.bits }, () => (t[i]() >= 2147483648 ? 1 : 0)))); phase.push(points.map(n => Math.round(65536 * s.phase[n]) & 65535));
+        s.etages.forEach((e, i) => { for (const [c, nom, fic] of NOMS) { if (c === 'emis' && !T.ETAGES[i].acc) { continue; } const d = c === 'symboles' && !i ? Uint8Array.from(e[c], v => (v < 0 ? 1 : 0)) : e[c]; lignes.push({ trame: j, etage: i, nom, fic, d, debut: c === 'symboles' ? Array.from(d.subarray(0, 24)).join('') : tetes(d), crc: crc(d) }); } });
+    }
+    const im = new Uint8ClampedArray(4 * 320 * 240); for (let y = 0; y < 240; y++) { for (let x = 0; x < 320; x++) { const r = Math.floor(255 * x / 319); let p = [r, Math.floor(255 * y / 239), 255 - r]; if ((x - 110) ** 2 + (y - 120) ** 2 < 3600) { p = [217, 160, 122]; } if (x >= 200 && y < 120) { const v = (x >> 2) & 1 ? 255 : 0; p = [v, v, v]; } im.set([...p, 255], 4 * (320 * y + x)); } }
+    const image = C.coderPyramide(C.deRVBA(im, 320, 240), T.ETAGES.map(e => e.bits)).map(b => { const o = new Uint8Array(b.length / 8); b.forEach((v, i) => { o[i >> 3] |= v << (7 - (i & 7)); }); return { n: o.length, q: o[0], debut: hexa(o.subarray(0, 16)), crc: crc(o) }; });
+    return { lignes, phase, points, image };
+}
+const V = vecteurs(T, C); let bons = 0, total = 0; const juge = (a, b) => { total++; if (a === b) { bons++; return '<span class="ok">conforme</span>'; } return '<span class="ko">différent</span>'; };
+table('tv', [['Trame', 'Étage', 'Sortie de', 'Longueur', 'Début', 'CRC-32', 'Contrôle', 'Fichier']].concat(V.lignes.map((l, i) => [l.trame, NOM[l.etage], l.nom, fr(l.d.length), `<code>${l.debut}</code>`, `<code>${l.crc}</code>`, juge(l.crc, REF.crc[i]), `<button data-v="${i}">.txt</button>`])));
+table('tp', [['Échantillon', ...V.points], ['Trame 0', ...V.phase[0]], ['Trame 1', ...V.phase[1]], ['Contrôle', ...V.points.map((_, k) => juge(V.phase.every((p, j) => { const d = Math.abs(p[k] - REF.phase[j][k]); return Math.min(d, 65536 - d) <= 1; }), true))]]);
+table('ti', [['Étage', 'Octets', 'q', '16 premiers octets', 'CRC-32', 'Contrôle']].concat(V.image.map((l, i) => [TAILLE[i], fr(l.n), l.q, `<code>${l.debut}</code>`, `<code>${l.crc}</code>`, juge(l.crc, REF.image[i])])));
+$('bilan').innerHTML = bons === total ? `<span class="ok">Contrôle à l'ouverture : ${bons} valeurs sur ${total} conformes.</span>` : `<span class="ko">Contrôle à l'ouverture : ${bons} valeurs sur ${total} conformes.</span>`;
+document.querySelectorAll('button[data-v]').forEach(b => { b.onclick = () => { const l = V.lignes[b.dataset.v], a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Array.from(l.d).join('\n') + '\n'], { type: 'text/plain' })); a.download = `poupees_t${l.trame}_${['pic', 'socle', 'cote1', 'cote2'][l.etage]}_${l.fic}.txt`; a.click(); }; });
+</script>
+</body>
+</html>
