@@ -16,8 +16,8 @@
  *              canal : bruit, trajet direct et réflexions, écho, vitesse, décalage de
  *              fréquence, brouilleur
  * Auteur     : Eric PERRET
- * Date       : 2026-12-27
- * Version    : 0.5
+ * Date       : 2026-12-29
+ * Version    : 0.7
  * Plateforme : navigateur ou Node.js, sans librairie ; nbtv_ref.js 0.13
  * Licence    : CC BY-NC 4.0
  * Historique : 0.1  2026-12-27  création
@@ -27,10 +27,14 @@
  *                               recherche du signal, écho et vitesse ; pic à 30 %
  *              0.4  2026-12-27  mélange des bits par formule, sans table
  *              0.5  2026-12-27  côté 1 plus fort de 5 dB, amplitude du socle ajustée
+ *              0.6  2026-12-28  lecture découpée (filtrage, puis décodage) pour additionner
+ *                               plusieurs secondes ; canal du pic retourné pour la moitié
+ *                               gauche ; heure d'arrivée et écart d'horloge
+ *              0.7  2026-12-29  trajet direct : Doppler entier
  ******************************************************************************/
 (function (racine) {
     'use strict';
-    const enNode = typeof module !== 'undefined' && module.exports, N = enNode ? require('./nbtv_ref.js') : racine.NBTV, VERSION = '0.5';
+    const enNode = typeof module !== 'undefined' && module.exports, N = enNode ? require('./nbtv_ref.js') : racine.NBTV, VERSION = '0.7';
     const PI2 = 2 * Math.PI, FS = 200000, SPS = 125, NSY = 1600, BP = 1000, B0 = 5504, B1 = 9400, B2 = 30080, V1 = 0.107, V2 = 0.05, RET = 480;       // RET : retard commun des étages dans l'émission
     const alea = g => { let s = g >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; };
     const melange = (m, [f1, f2]) => { const p = new Int32Array(m); let r = 0, d = f1 + f2; for (let i = 0; i < m; i++) { p[i] = r; r = (r + d) % m; d = (d + 2 * f2) % m; } return p; };        // rang f1·i + f2·i² modulo m
@@ -113,7 +117,7 @@
     function racineCos(sps, r, span) { const n = span * sps + 1, o = new Float64Array(n); let e = 0; for (let i = 0; i < n; i++) { const t = (i - (n - 1) / 2) / sps, d = 4 * r * t; let v; if (Math.abs(t) < 1e-9) { v = 1 - r + 4 * r / Math.PI; } else if (Math.abs(Math.abs(d) - 1) < 1e-9) { v = r / Math.SQRT2 * ((1 + 2 / Math.PI) * Math.sin(Math.PI / 4 / r) + (1 - 2 / Math.PI) * Math.cos(Math.PI / 4 / r)); } else { v = (Math.sin(Math.PI * t * (1 - r)) + d * Math.cos(Math.PI * t * (1 + r))) / (Math.PI * t * (1 - d * d)); } o[i] = v; e += v * v; } return o.map(v => v / Math.sqrt(e)); }
     class SousPorteuse {                               // sps échantillons par symbole, fp porteuse (Hz, multiple de 500), r arrondi, pas : un repère tous les « pas » symboles ; acc : accumulateur et décodage en boucle
         constructor(sps, fp, r, b, g, pas, f, acc) {
-            this.sps = sps; this.ns = FS / sps; this.acc = acc; this.h = racineCos(sps, r, 24); this.d = (this.h.length - 1) / 2; this.co = Float64Array.from({ length: 400 }, (_, n) => Math.cos(PI2 * ((fp * n / FS) % 1))); this.si = Float64Array.from({ length: 400 }, (_, n) => Math.sin(PI2 * ((fp * n / FS) % 1)));
+            this.sps = sps; this.fp = fp; this.ns = FS / sps; this.acc = acc; this.h = racineCos(sps, r, 24); this.d = (this.h.length - 1) / 2; this.co = Float64Array.from({ length: 400 }, (_, n) => Math.cos(PI2 * ((fp * n / FS) % 1))); this.si = Float64Array.from({ length: 400 }, (_, n) => Math.sin(PI2 * ((fp * n / FS) % 1)));
             const a = alea(g + 40), idx = [], lib = []; this.rx = new Float64Array(this.ns); this.ry = new Float64Array(this.ns); for (let k = 0; k < this.ns; k++) { if (k % pas === pas >> 1) { idx.push(k); this.rx[k] = (a() < 0.5 ? 1 : -1) * Math.SQRT1_2; this.ry[k] = (a() < 0.5 ? 1 : -1) * Math.SQRT1_2; } else { lib.push(k); } } this.idx = Int32Array.from(idx); this.lib = Int32Array.from(lib); this.bloc = new Bloc(b, 2 * lib.length, f);
         }
         symboles(info) { const c = this.bloc.coder(info), x = this.rx.slice(), y = this.ry.slice(); if (this.acc) { for (let i = 1; i < c.length; i++) { c[i] ^= c[i - 1]; } } this.lib.forEach((k, i) => { x[k] = c[2 * i] ? -Math.SQRT1_2 : Math.SQRT1_2; y[k] = c[2 * i + 1] ? -Math.SQRT1_2 : Math.SQRT1_2; }); return { x, y }; }
@@ -123,20 +127,26 @@
         moitie(zr, zi, m, liste, dt) { const { h, sps, d, co, si } = this, n = liste.length, u = new Float64Array(n), v = new Float64Array(n), s = m ? -1 : 1; for (let j = 0; j < n; j++) { const q = liste[j] * sps - d + dt; let a = 0, b = 0; for (let i = Math.max(0, -q), f = Math.min(h.length, FS - q); i < f; i++) { const t = q + i, w = (t - dt + 400) % 400, c = co[w], e = si[w], x = zr[t], y = s * zi[t]; a += h[i] * (x * c + y * e); b += h[i] * (y * c - x * e); } u[j] = a; v[j] = b; } return [u, v]; }
         // cr, ci : canal au centre, donné par le pic décodé
         lire(zr, zi, cr, ci) {
-            const { idx, lib, ns, rx, ry, sps } = this, baud = FS / sps, nv = idx.length;
+            const { idx, ns, rx, ry, sps } = this, baud = FS / sps, nv = idx.length;
             // instant : le meilleur accord des repères
             let dt = 0, mx = -1; const pas = Math.max(1, sps >> 3), un = new Float64Array(nv).fill(1), ii = Int32Array.from({ length: nv }, (_, i) => i); for (let t = -Math.min(10, sps >> 1); t <= Math.max(10, sps >> 1); t += pas) { let e = 0; for (let m = 0; m < 2; m++) { const [u, v] = this.moitie(zr, zi, m, idx, t), pr = new Float64Array(nv), pi = new Float64Array(nv); let P = 0; for (let i = 0; i < nv; i++) { const x = rx[idx[i]], y = ry[idx[i]]; pr[i] = u[i] * x + v[i] * y; pi[i] = v[i] * x - u[i] * y; P += u[i] ** 2 + v[i] ** 2; } e += Math.max(0, choisir(pr, pi, un, ii, baud * nv / ns).s) / (P / nv); } if (e > mx) { mx = e; dt = t; } }
-            const tous = Int32Array.from({ length: ns }, (_, i) => i), V = [0, 1].map(m => this.moitie(zr, zi, m, tous, dt)), q0 = new Float64Array(ns), hr = new Float64Array(ns), hi = new Float64Array(ns), h2 = new Float64Array(ns); for (const i of idx) { q0[i] = 1; } for (let k = 0; k < ns; k++) { const n = Math.min(FS - 1, Math.max(0, k * sps + dt)); hr[k] = cr[n]; hi[k] = ci[n]; h2[k] = hr[k] ** 2 + hi[k] ** 2; }
+            const f = this.filtrer(zr, zi, cr, ci, dt), o = this.decoderV(f.V, f.hr, f.hi); o.dt = dt; return o;
+        }
+        // les deux moitiés, tous symboles, et le canal du pic à l'instant de chacun
+        filtrer(zr, zi, cr, ci, dt) { const { ns, sps } = this, tous = Int32Array.from({ length: ns }, (_, i) => i), V = [0, 1].map(m => this.moitie(zr, zi, m, tous, dt)), hr = new Float64Array(ns), hi = new Float64Array(ns); for (let k = 0; k < ns; k++) { const n = Math.min(FS - 1, Math.max(0, k * sps + dt)); hr[k] = cr[n]; hi[k] = ci[n]; } return { V, hr, hi }; }
+        // V : moitiés filtrées, hr, hi : canal du pic
+        decoderV(V, hr, hi) {
+            const { idx, lib, ns, rx, ry, sps } = this, baud = FS / sps, q0 = new Float64Array(ns), h2 = new Float64Array(ns); for (const i of idx) { q0[i] = 1; } for (let k = 0; k < ns; k++) { h2[k] = hr[k] ** 2 + hi[k] ** 2; }
             let sx = rx, sy = ry, q = q0, M = null, poids = 0.5; const nl = lib.length;
             // canal plat : g constant ou lent, seul ou multiplié par le canal du pic
-            const plat = () => { const L = new Float64Array(2 * nl), g = [0, 0], choix = !M; M = M || []; for (let m = 0; m < 2; m++) { const [u, v] = V[m], pr = new Float64Array(ns), pi = new Float64Array(ns), qr = new Float64Array(ns), qi = new Float64Array(ns), qq = new Float64Array(ns); for (let k = 0; k < ns; k++) { const a = u[k] * sx[k] + v[k] * sy[k], b = v[k] * sx[k] - u[k] * sy[k]; pr[k] = a; pi[k] = b; qr[k] = a * hr[k] + b * hi[k]; qi[k] = b * hr[k] - a * hi[k]; qq[k] = q[k] * h2[k]; }
+            const plat = () => { const L = new Float64Array(2 * nl), g = [0, 0], choix = !M; M = M || []; for (let m = 0; m < 2; m++) { const [u, v] = V[m], hg = m ? hi.map(x => -x) : hi, pr = new Float64Array(ns), pi = new Float64Array(ns), qr = new Float64Array(ns), qi = new Float64Array(ns), qq = new Float64Array(ns); for (let k = 0; k < ns; k++) { const a = u[k] * sx[k] + v[k] * sy[k], b = v[k] * sx[k] - u[k] * sy[k]; pr[k] = a; pi[k] = b; qr[k] = a * hr[k] + b * hg[k]; qi[k] = b * hr[k] - a * hg[k]; qq[k] = q[k] * h2[k]; }
                 if (choix) { const a = choisir(pr, pi, q0, idx, baud), b = choisir(qr, qi, qq, idx, baud); M[m] = b.s >= a.s ? { m: b.m, pic: true } : { m: a.m, pic: false }; }
-                const c = M[m].pic ? canalLent(u, v, qr, qi, qq, M[m].m, 1, hr, hi) : canalLent(u, v, pr, pi, q, M[m].m, 1), f = 2 * Math.SQRT2 / c.bruit; for (let i = 0; i < nl; i++) { const k = lib[i], a = c.hr[k], b = c.hi[k]; L[2 * i] += f * (a * u[k] + b * v[k]); L[2 * i + 1] += f * (a * v[k] - b * u[k]); g[m] += f * (a * a + b * b); } } poids = g[0] / (g[0] + g[1]); return L; };
+                const c = M[m].pic ? canalLent(u, v, qr, qi, qq, M[m].m, 1, hr, hg) : canalLent(u, v, pr, pi, q, M[m].m, 1), f = 2 * Math.SQRT2 / c.bruit; for (let i = 0; i < nl; i++) { const k = lib[i], a = c.hr[k], b = c.hi[k]; L[2 * i] += f * (a * u[k] + b * v[k]); L[2 * i + 1] += f * (a * v[k] - b * u[k]); g[m] += f * (a * a + b * b); } } poids = g[0] / (g[0] + g[1]); return L; };
             const E = new Egaliseur(this, V), noter = r => { sx = rx.slice(); sy = ry.slice(); q = q0.slice(); lib.forEach((k, i) => { sx[k] = Math.SQRT1_2 * Math.tanh(r[2 * i] / 2); sy[k] = Math.SQRT1_2 * Math.tanh(r[2 * i + 1] / 2); q[k] = sx[k] ** 2 + sy[k] ** 2; }); };
             E.estimer(sx, sy, q); const lent = () => { const r = E.lire(sx, sy, this.acc && sx !== rx); poids = r.poids; return r.L; };
             let o; if (!this.acc) { let L; if (E.echo) { for (let t = 0; t < 2; t++) { noter(lent()); E.estimer(sx, sy, q); } sx = rx; L = lent(); } else { L = plat(); } o = this.bloc.decoder(L); }
             else { let tour = 0, L; o = this.bloc.boucler(La => { if (E.echo) { if (tour) { E.estimer(sx, sy, q); } L = lent(); } else { L = plat(); } tour++; const r = accumulateur(L, La); noter(r.tot); return r.ext; }, 12); }
-            o.poids = poids; o.dt = dt; o.echo = E.echo; o.m = E.echo ? [E.m / baud] : M.map(m => (m.pic ? 1 : -1) * m.m / baud); return o;
+            o.poids = poids; o.echo = E.echo; o.m = E.echo ? [E.m / baud] : M.map(m => (m.pic ? 1 : -1) * m.m / baud); return o;
         }
     }
     // ------------------------------------------------------------------ écho plus long qu'une fraction de symbole : canal à plusieurs retards par moitié, égaliseur MMSE sur les deux moitiés
@@ -182,10 +192,16 @@
             for (let n = 0; n < FS; n++) { const f = (n < RET ? this.pic[n] : p[n - RET]) + th[n]; re[n] = Math.cos(f); im[n] = Math.sin(f); } this.pic = p.slice(FS - RET); this.th = th; return { re, im };
         }
     }
+    // ------------------------------------------------------------------ heure d'arrivée quelconque et écart d'horloge (ppm) entre émetteur et récepteur : retard variable, interpolé
+    const IL = 16, IP = 128, IT = Float64Array.from({ length: IL * (IP + 1) }, (_, j) => { const t = (j % IL) - IL / 2 + 1 - Math.floor(j / IL) / IP, w = 0.5 + 0.5 * Math.cos(Math.PI * t / (IL / 2 + 0.5)); return (Math.abs(t) < 1e-9 ? 1 : Math.sin(Math.PI * t) / (Math.PI * t)) * w; });
+    class Retard {
+        constructor(d) { this.d = d; this.r = new Float64Array(FS); this.i = new Float64Array(FS); }
+        passer(x, ppm) { const R = new Float64Array(2 * FS), I = new Float64Array(2 * FS), re = new Float64Array(FS), im = new Float64Array(FS); R.set(this.r); I.set(this.i); R.set(x.re, FS); I.set(x.im, FS); this.r = R.slice(FS); this.i = I.slice(FS); for (let k = 0; k < FS; k++) { this.d = Math.max(20, Math.min(FS - 20, this.d + ppm * 1e-6)); const p = FS + k - this.d, n = Math.floor(p), o = IL * Math.round((p - n) * IP); let a = 0, b = 0; for (let j = 0; j < IL; j++) { const h = IT[o + j], q = n - IL / 2 + 1 + j; a += h * R[q]; b += h * I[q]; } re[k] = a; im[k] = b; } return { re, im }; }
+    }
     // ------------------------------------------------------------------ canal à 200 kHz ; r : { cn, kmh, mhz, k (dB, null : pas de trajet direct), km, edb, cfo, br: { f, db } }
     const HB = racineCos(50, 0.25, 12), NR = 24;
     class Canal {
-        constructor(g) { const a = alea(g || Math.floor(4e9 * Math.random())); this.u = a; this.r = null; this.n = 0; this.ph = PI2 * a(); this.pb = 0; this.hr = new Float64Array(64); this.hi = new Float64Array(64); this.qb = [new Float64Array(HB.length), new Float64Array(HB.length)]; this.tr = [0.7, -0.7].map(c => ({ c, p: 0, cs: Array.from({ length: NR }, (_, m) => Math.cos(PI2 * (m + a()) / NR)), ph: Array.from({ length: NR }, () => PI2 * a()) })); }
+        constructor(g) { const a = alea(g || Math.floor(4e9 * Math.random())); this.u = a; this.r = null; this.n = 0; this.ph = PI2 * a(); this.pb = 0; this.hr = new Float64Array(64); this.hi = new Float64Array(64); this.qb = [new Float64Array(HB.length), new Float64Array(HB.length)]; this.tr = [1, -0.7].map(c => ({ c, p: 0, cs: Array.from({ length: NR }, (_, m) => Math.cos(PI2 * (m + a()) / NR)), ph: Array.from({ length: NR }, () => PI2 * a()) })); }
         gauss() { if (this.r !== null) { const r = this.r; this.r = null; return r; } const a = Math.sqrt(-2 * Math.log(1 - this.u())), b = PI2 * this.u(); this.r = a * Math.sin(b); return a * Math.cos(b); }
         gains(r, dt) { const fd = (r.kmh || 0) / 3.6 * (r.mhz || 0) * 1e6 / 299792458, K = r.k === null || r.k === undefined ? 0 : Math.pow(10, r.k / 10), ae = r.km ? Math.pow(10, r.edb / 20) : 0; return this.tr.map((t, n) => { const a = n ? ae : 1; if (!a) { return [0, 0]; } if (!fd) { return [a * Math.cos(1.1 * n), a * Math.sin(1.1 * n)]; } t.p = (t.p + PI2 * fd * t.c * dt) % PI2; let x = 0, y = 0; for (let m = 0; m < NR; m++) { t.ph[m] = (t.ph[m] + PI2 * fd * t.cs[m] * dt) % PI2; x += Math.cos(t.ph[m]); y += Math.sin(t.ph[m]); } const d = a / Math.sqrt(NR * (1 + K)), l = a * Math.sqrt(K / (1 + K)); return [x * d + l * Math.cos(t.p), y * d + l * Math.sin(t.p)]; }); }
         passer(x, r) {
@@ -221,7 +237,7 @@
             // signal filtré à ±4 kHz, un point sur 5
             const nf = Math.floor(this.r.length / 5) - 30, R5 = new Float64Array(nf), I5 = new Float64Array(nf); for (let k = 11; k < nf; k++) { let a = 0, b = 0; const o = 5 * k - 48; for (let i = 0; i < 101; i++) { a += FD[i] * this.r[o + i]; b += FD[i] * this.i[o + i]; } R5[k] = a; I5[k] = b; } this.R5 = R5; this.I5 = I5;
             // les plus probables départagés par l'accord des repères entre eux
-            cand = cand.sort((a, b) => b.e - a.e).slice(0, 50); let b = { z: 0 }; for (const c of cand) { for (let t = -25; t <= 25; t += 25) { const a = this.accord(25 * c.k + t, c.f, 150, true); if (a.z > b.z) { b = { z: a.z, t: 25 * c.k + t, f: c.f + a.f }; } } } this.q = b.z; if (b.z < 11) { if (!cand.length || cand[0].e < 1.5) { return false; } b.t = 25 * cand[0].k; b.f = cand[0].f; }
+            cand = cand.sort((a, b) => b.e - a.e).slice(0, 50); let b = { z: 0 }; for (const c of cand) { for (let t = -25; t <= 25; t += 25) { const a = this.accord(25 * c.k + t, c.f, 150, true); if (a.z > b.z) { b = { z: a.z, t: 25 * c.k + t, f: c.f + a.f }; } } } this.q = b.z; this.qe = cand.length ? cand[0].e : 0; if (b.z < 11) { if (!cand.length || cand[0].e < 1.5) { return false; } b.t = 25 * cand[0].k; b.f = cand[0].f; }
             this.t0 = b.t; this.f = b.f; while (this.t0 < 300) { this.t0 += FS; } this.neuf = true; this.suivi = false; return true;
         }
         reperes(t0, f, vite) { const r = new Float64Array(NG), i = new Float64Array(NG), w = -PI2 * f / FS; for (let g = 0; g < NG; g++) { const p = REP.pos[g]; let a = 0, b = 0; for (let l = 0; l < LR; l++) { const k = p + l, o = t0 + k * SPS, [c, d] = JK[k & 3], s = REP.d[k]; let u = 0, v = 0; for (let n = vite ? 2 : 0; n < NC0; n += vite ? 5 : 1) { const x = vite ? this.R5[(o + n - 2) / 5] || 0 : this.r[o + n], y = vite ? this.I5[(o + n - 2) / 5] || 0 : this.i[o + n], z = w * (k * SPS + n), e = Math.cos(z), h = Math.sin(z); u += C0[n] * (x * e - y * h); v += C0[n] * (x * h + y * e); } a += s * (u * c - v * d); b += s * (u * d + v * c); } r[g] = a; i[g] = b; } return { r, i }; }
@@ -230,15 +246,20 @@
             const g = this.reperes(t0, f0, vite); let b = { z: 0, f: 0 }; for (const L of [24, 6, 2]) { const pas = 12 / L; let mx = 0, mf = 0, som = 0, nb = 0; for (let f = -150; f <= 150; f += pas) { let e = 0; for (let k = 0; k < NG;) { let x = 0, y = 0; for (let i = 0; i < L; i++, k++) { const w = -PI2 * f * (REP.pos[k] + 3.5) * SPS / FS, c = Math.cos(w), d = Math.sin(w); x += g.r[k] * c - g.i[k] * d; y += g.r[k] * d + g.i[k] * c; } e += x * x + y * y; } som += e; nb++; if (Math.abs(f) <= plage && e > mx) { mx = e; mf = f; } } const z = (mx * nb / som - 1) * Math.sqrt(NG / L); if (z > b.z) { b = { z, f: mf }; } }
             return b;
         }
-        lirePic() {
+        symbolesPic() {
             const t0 = this.t0, vr = new Float64Array(NSY), vi = new Float64Array(NSY), w = -PI2 * this.f / FS; for (let k = 0; k < NSY; k++) { const o = t0 + k * SPS, [c, d] = JK[k & 3]; let u = 0, v = 0; for (let n = 0; n < NC0; n++) { const x = this.r[o + n], y = this.i[o + n], z = w * (k * SPS + n), e = Math.cos(z), h = Math.sin(z); u += C0[n] * (x * e - y * h); v += C0[n] * (x * h + y * e); } u /= RC[0]; v /= RC[0]; vr[k] = u * c - v * d; vi[k] = u * d + v * c; }
+            return [vr, vi];
+        }
+        lirePic() { const [vr, vi] = this.symbolesPic(); return this.decoderPic(vr, vi, true); }
+        // mobile : essaie aussi les canaux rapides
+        decoderPic(vr, vi, mobile) {
             const s = Float64Array.from(REP.d), q = Float64Array.from(REP.d, v => v * v), pr = new Float64Array(NSY), pi = new Float64Array(NSY); let m = 0, L = null;
             // voisins connus ou estimés retirés : m = ±1 en quadrature, ±2 en phase
             const mesurer = c => { const ur = vr.slice(), ui = vi.slice(); if (c) { for (let k = 0; k < NSY; k++) { const a = R1 * ((s[k + 1] || 0) - (s[k - 1] || 0)), b = -R2 * ((s[k + 2] || 0) + (s[k - 2] || 0)); ur[k] -= c.hr[k] * b - c.hi[k] * a; ui[k] -= c.hr[k] * a + c.hi[k] * b; } } for (let k = 0; k < NSY; k++) { pr[k] = ur[k] * s[k]; pi[k] = ui[k] * s[k]; } if (!m) { const a = new Float64Array(NSY), b = new Float64Array(NSY), z = new Float64Array(NSY); REP.pos.forEach((k, g) => { let x = 0, y = 0; for (let i = 0; i < LR; i++) { x += pr[k + i] / LR; y += pi[k + i] / LR; } k = REP.idx[g]; a[k] = x; b[k] = y; z[k] = 1; }); m = choisir(a, b, z, REP.idx, 1600).m; } const d = canalLent(vr, vi, pr, pi, q, m, GP), l = new Float64Array(REP.lib.length); REP.lib.forEach((k, i) => { l[i] = 4 * (d.hr[k] * ur[k] + d.hi[k] * ui[k]) / d.bruit; }); L = l; return d; };
             let c, tour = 0; const noter = r => { REP.lib.forEach((k, i) => { s[k] = Math.tanh(r.tot[i] / 2); q[k] = s[k] * s[k]; }); return r.ext; };
             c = mesurer(null); c = mesurer(c); let o = PIC.boucler(La => { if (tour++) { c = mesurer(c); } return noter(accumulateur(L, La)); }, 12);
             // canal rapide : premiers tours sur la rotation d'un symbole à l'autre, puis canal suivi sur les symboles trouvés
-            for (const [mf, saut] of [[0.03, 0.12], [0.012, 0.3]]) { if (o.ok) { break; } m = Math.round(mf * 1600); tour = 0; o = PIC.boucler(La => { if (tour++ < 3) { return noter(rotation(vr, vi, La, saut, tour)); } c = mesurer(c); return noter(accumulateur(L, La)); }, 12); if (!c) { c = mesurer(null); } }
+            for (const [mf, saut] of [[0.03, 0.12], [0.012, 0.3]]) { if (o.ok || !mobile) { break; } m = Math.round(mf * 1600); tour = 0; o = PIC.boucler(La => { if (tour++ < 3) { return noter(rotation(vr, vi, La, saut, tour)); } c = mesurer(c); return noter(accumulateur(L, La)); }, 12); if (!c) { c = mesurer(null); } }
             o.m = m / 1600; o.canal = c; return o;
         }
         // écart d'instant (échantillons) mesuré sur le pic décodé
@@ -265,6 +286,6 @@
     }
     // A x = v, A hermitienne (moitié basse, complexes entrelacés)
     function cholesky(A, v, n) { for (let j = 0; j < n; j++) { for (let i = j; i < n; i++) { let u = A[i][2 * j], w = A[i][2 * j + 1]; for (let k = 0; k < j; k++) { const a = A[i][2 * k], b = A[i][2 * k + 1], c = A[j][2 * k], d = -A[j][2 * k + 1]; u -= a * c - b * d; w -= a * d + b * c; } if (i === j) { A[i][2 * i] = Math.sqrt(Math.max(u, 1e-12)); A[i][2 * i + 1] = 0; } else { A[i][2 * j] = u / A[j][2 * j]; A[i][2 * j + 1] = w / A[j][2 * j]; } } } const x = Float64Array.from(v); for (let i = 0; i < n; i++) { let u = x[2 * i], w = x[2 * i + 1]; for (let k = 0; k < i; k++) { const a = A[i][2 * k], b = A[i][2 * k + 1]; u -= a * x[2 * k] - b * x[2 * k + 1]; w -= a * x[2 * k + 1] + b * x[2 * k]; } x[2 * i] = u / A[i][2 * i]; x[2 * i + 1] = w / A[i][2 * i]; } for (let i = n - 1; i >= 0; i--) { let u = x[2 * i], w = x[2 * i + 1]; for (let k = i + 1; k < n; k++) { const a = A[k][2 * i], b = -A[k][2 * i + 1]; u -= a * x[2 * k] - b * x[2 * k + 1]; w -= a * x[2 * k + 1] + b * x[2 * k]; } x[2 * i] = u / A[i][2 * i]; x[2 * i + 1] = w / A[i][2 * i]; } return x; }
-    const M = { VERSION, FS, BP, B0, B1, B2, PIC, SOCLE, C1, C2, AMP, R1, R2, Emetteur, Canal, Recepteur };
+    const M = { VERSION, FS, BP, B0, B1, B2, PIC, SOCLE, C1, C2, AMP, V1, V2, R1, R2, GP, C0, REP, JK, FD, NSY, SPS, NG, LR, MARGE, Emetteur, Retard, Canal, Recepteur, lisser, choisir, canalLent, phasePic, signesPic, depart };
     if (enNode) { module.exports = M; } else { racine.NBTVP = M; }
 })(typeof window !== 'undefined' ? window : this);

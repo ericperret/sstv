@@ -15,7 +15,7 @@
                avec validité par niveau et par macrobloc
   Auteur     : Eric PERRET
   Date       : 2026-12-17
-  Version    : 0.13
+  Version    : 0.15
   Plateforme : Node.js ou navigateur, aucune librairie
   Licence    : CC BY-NC 4.0
   Usage      : node : const N = require('./nbtv_ref.js') ;
@@ -91,6 +91,7 @@
                - l'émetteur entier (§16) fait foi au bit près pour le modem
                  VHDL (H3) ; Emetteur et le récepteur restent en flottant
                  (H4 fixera la version entière du récepteur).
+               0.15 2026-12-30  rsDetrame : verdict de chaque mot (justes)
 ================================================================================
 */
 (function (racine) {
@@ -99,7 +100,7 @@
     // =========================================================================
     // 1. Constantes
     // =========================================================================
-    const VERSION = '0.13';
+    const VERSION = '0.15';
     const LY = 128, HY = 96, LC = 64, HC = 48;       // luminance, chrominance 4:2:0
     const NMBX = 8, NMBY = 6, NMB = 48;              // macroblocs 16 x 16
     const NIMG = 4;                                  // images par trame (maximum ; réglable : NI_CODE)
@@ -1103,18 +1104,18 @@
         const v = rsVoie(geo, voie);
         if (!v.rsw.length) { return { info: bits.slice(0, v.PL), mots: 0, echecs: 0, octets: 0 }; }
         const info = new Uint8Array(v.PL);
-        let echecs = 0, octets = 0, bi = 0, bo = 0;
+        const justes = []; let echecs = 0, octets = 0, bi = 0, bo = 0;
         for (const nw of v.rsw) {
             const z = RS_N - nw, c = new Uint8Array(RS_N), nk = 8 * (nw - 16);
             for (let i = 0; i < 8 * nw; i++) { const j = 8 * z + i; c[j >> 3] |= (bits[bo + i] & 1) << (7 - (j & 7)); }
             const r = rsDecoder(c, 0);
             let tete = false;
             for (let i = 0; i < z; i++) { if (c[i]) { tete = true; } }
-            if (r.n < 0 || tete) { echecs++; } else { octets += r.n; }
+            if (r.n < 0 || tete) { echecs++; justes.push(false); } else { octets += r.n; justes.push(true); }
             for (let i = 0; i < nk; i++) { const j = 8 * z + i; info[bi + i] = (c[j >> 3] >> (7 - (j & 7))) & 1; }
             bi += nk; bo += 8 * nw;
         }
-        return { info, mots: v.rsw.length, echecs, octets };
+        return { info, mots: v.rsw.length, echecs, octets, justes };
     }
 
     // =========================================================================

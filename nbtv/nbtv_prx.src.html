@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<!--
+================================================================================
+  Nom        : nbtv_prx.html
+  Projet     : JPEG2DVB - NBTV numérique bande étroite
+  Objet      : récepteur NBTV GMSK pyramidal, d'après nbtv_rx_spec.html 1.7
+                 1 rien reçu   le canal de 15 kHz entier est additionné sur 60 s
+                               glissantes ; le centre de la bosse est calculé, comme par
+                               un fréquencemètre ; à ce centre, l'énergie de l'apex
+                               donne le début de la seconde, puis les
+                               1 600 cases de l'apex sont additionnées ; information
+                               cohérente : l'apex est bon, sinon le spectre continue
+                               de monter
+                 2 apex        les secondes sont empilées jusqu'à lire l'apex, 64 x 48
+                 3 image fixe  les secondes sont empilées pour lire les détails
+                               128, puis 192 ; la 320 est lue sur une seule seconde,
+                               ses morceaux justes sont gardés ; affichage progressif ; égaliseur actif
+                 4 film        chaque seconde est lue seule, rien n'est gardé ;
+                               apex perdu : rien reçu
+  Auteur     : Eric PERRET
+  Date       : 2026-12-31
+  Version    : 0.16
+  Plateforme : navigateur récent (Chrome, Firefox), sans librairie ni serveur ;
+               un seul fichier (nbtv_ref.js 0.15, nbtv_pmod.js 0.7 pour le canal,
+               nbtv_ptx.js 1.1, nbtv_prcal.js 0.2, nbtv_palgo.js 0.5,
+               nbtv_prxe.js 0.10 et nbtv_pcod.js 1.2 inclus)
+  Notes      : émetteur, récepteur et image en entiers ; seuls le canal simulé et le
+               tracé du spectre sont en flottant. Le récepteur reçoit des entiers de
+               18 bits à 200 kHz. C/N compté dans 15 kHz.
+               Le récepteur ne reçoit que le signal bruité : il ne connaît ni l'heure,
+               ni la fréquence, ni l'écart d'horloge, ni le type d'image.
+               Même tirage et mêmes réglages : même essai, au bit près (mire fixe).
+               Images : un pixel = un pixel d'écran, jamais agrandies.
+  Licence    : CC BY-NC 4.0
+  Historique : 0.1  2026-12-28  création
+               0.2  2026-12-28  essais rejouables par numéro de tirage, C/N cumulé mesuré
+                                sur la somme, analyseur de spectre
+               0.3  2026-12-28  une fenêtre glissante par image, signal additionné en phase
+                                sur le spectre, marche et arrêt de l'émetteur
+               0.4  2026-12-29  récepteur en entiers ; canal entier sans centre supposé ;
+                                égaliseur sur image fixe seulement ; l'apex recale tout à
+                                chaque seconde ; apex perdu : aucune image gardée
+               0.5  2026-12-29  rien reçu : décodé au point le plus haut du canal, sans
+                                seuil ni recherche de fréquence autour ; film : phase
+                                de l'apex reprise à chaque seconde
+               0.6  2026-12-29  rien reçu : le spectre additionné par le récepteur monte
+                                à l'écran, sommet marqué, durée réelle ; intégration
+                                de la 0.1 à partir du sommet
+               0.7  2026-12-29  rien reçu : centre calculé et marqué à l'écran, plus aucune
+                                recherche de fréquence
+               0.8  2026-12-29  à chaque seconde, le centre d'abord, puis la lecture ; apex :
+                                chaque symbole lu par rapport au précédent
+               0.9  2026-12-29  apex : 1 600 cases additionnées seconde après seconde, chaque
+                                seconde tournée de son angle par rapport à la pile
+               0.10 2026-12-29  simulateur : Doppler entier sur le trajet direct, décalage
+                                et horloge à 0 au démarrage
+               0.11 2026-12-30  image fixe : centre figé dès l'image reçue, plus aucune
+                                retouche de fréquence ; film inchangé
+               0.12 2026-12-30  la 320 n'est plus additionnée : chaque seconde est lue seule
+               0.13 2026-12-30  image fixe : grande image d'abord agrandie depuis celle du dessous,
+                                puis ses détails ; 320 par morceaux ; film inchangé
+               0.14 2026-12-30  récepteur : nouveaux algorithmes (nbtv_palgo.js) ; une seule table
+                                de sinus de 1 024 cases, une seule unité de calcul ;
+                                émetteur, Reed-Solomon et convolutif inchangés
+               0.15 2026-12-30  retrait du socle corrigé (nbtv_palgo.js 0.3)
+               0.16 2026-12-31  fréquence en signal faible : sommet par deux tangentes
+                                (nbtv_palgo.js 0.5)
+================================================================================
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NBTV — récepteur 0.16</title>
+<style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.4 system-ui, sans-serif; background: #0f172a; color: #e2e8f0; }
+    header { padding: 8px 16px; background: #1e293b; border-bottom: 1px solid #334155; } header b { color: #f59e0b; } header small { color: #94a3b8; }
+    main { max-width: 1160px; margin: 0 auto; padding: 14px 16px; }
+    ol { list-style: none; margin: 0 0 14px; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } ol li { padding: 7px 12px; background: #1e293b; border: 1px solid #334155; border-radius: 4px; color: #94a3b8; } ol li b { display: block; color: #cbd5e1; } ol li span { font-size: 13px; }
+    ol li.ici { background: #f59e0b; border-color: #f59e0b; color: #1c1300; } ol li.ici b { color: #1c1300; }
+    .vues { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: flex-start; } .vue h2 { font-size: 15px; margin: 0 0 4px; } .vue canvas { display: block; background: #000; image-rendering: pixelated; }
+    table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } th, td { text-align: left; padding: 5px 14px 5px 0; border-bottom: 1px solid #334155; font-weight: 400; white-space: nowrap; } th { color: #94a3b8; font-size: 13px; } td:last-child { width: 100%; }
+    .jauge { height: 10px; background: #1e293b; border-radius: 3px; overflow: hidden; min-width: 120px; } .jauge i { display: block; height: 100%; width: 0; background: #64748b; } tr.lu .jauge i { background: #4ade80; } tr.lu td:first-child { color: #4ade80; }
+    .bloc { flex: 1 1 420px; min-width: 0; } .bloc p { margin: 8px 0 0; color: #cbd5e1; min-height: 21px; font-variant-numeric: tabular-nums; }
+    #spec { display: block; width: 100%; background: #111827; border: 1px solid #334155; margin-top: 14px; }
+    .reg { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 2px 32px; margin: 12px 0 8px; } .cn { display: grid; grid-template-columns: 96px 1fr 128px; gap: 10px; align-items: center; min-height: 34px; } .cn output { font-variant-numeric: tabular-nums; white-space: nowrap; } input[type=range] { width: 100%; }
+    select, button, input[type=text] { font: inherit; padding: 4px 10px; background: #334155; color: #e2e8f0; border: 1px solid #475569; border-radius: 4px; } input[type=text] { width: 110px; text-transform: uppercase; } input[type=number] { width: 84px; font: inherit; padding: 4px 8px; background: #334155; color: #e2e8f0; border: 1px solid #475569; border-radius: 4px; } button { cursor: pointer; } .leg { margin: 4px 0 0; font-size: 13px; color: #cbd5e1; } .leg i { display: inline-block; width: 14px; height: 3px; margin: 0 6px 4px 14px; } .bas { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin: 12px 0; } label { white-space: nowrap; }
+    @media (max-width: 700px) { ol { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<header><b>NBTV, récepteur</b> nbtv_prx.html 0.16 du 2026-12-31 <small id="ver"></small></header>
+<main>
+    <ol>
+        <li id="e0"><b>1. Rien reçu</b><span id="t0">on additionne tout le canal</span></li>
+        <li id="e1"><b>2. Apex trouvé</b><span id="t1">on empile jusqu'à le lire</span></li>
+        <li id="e2"><b>3. Image fixe</b><span id="t2">on empile pour les détails</span></li>
+        <li id="e3"><b>4. Film</b><span id="t3">chaque seconde est lue seule</span></li>
+    </ol>
+    <div class="vues">
+        <div class="vue"><h2>Émis</h2><canvas id="src" width="320" height="240"></canvas></div>
+        <div class="vue"><h2>320 × 240</h2><canvas id="r3" width="320" height="240"></canvas></div>
+        <div class="vue"><h2>192 × 144</h2><canvas id="r2" width="192" height="144"></canvas></div>
+        <div class="vue"><h2>128 × 96</h2><canvas id="r1" width="128" height="96"></canvas></div>
+        <div class="vue"><h2>64 × 48</h2><canvas id="r0" width="64" height="48"></canvas></div>
+        <div class="bloc"><table><thead><tr><th>Image</th><th>Empilé</th><th>C/N cumulé</th><th>Seuil</th><th></th></tr></thead><tbody>
+            <tr id="l0"><td>64 × 48</td><td></td><td></td><td>−3 dB</td><td><div class="jauge"><i></i></div></td></tr>
+            <tr id="l1"><td>128 × 96</td><td></td><td></td><td>2,5 dB</td><td><div class="jauge"><i></i></div></td></tr>
+            <tr id="l2"><td>192 × 144</td><td></td><td></td><td>11,5 dB</td><td><div class="jauge"><i></i></div></td></tr>
+            <tr id="l3"><td>320 × 240</td><td></td><td></td><td>21 dB</td><td><div class="jauge"><i></i></div></td></tr></tbody></table><p id="sig"></p></div>
+    </div>
+    <canvas id="spec" width="1128" height="300"></canvas>
+    <p class="leg" id="leg0"><i style="background:#64748b"></i>canal de 15 kHz additionné <i style="background:#ffffff"></i>sur la largeur de l'apex <i style="background:#f59e0b"></i>centre calculé</p>
+    <p class="leg" id="leg1" style="display:none"><i style="background:#22d3ee"></i>émis <i style="background:#64748b"></i>reçu <i style="background:#ffffff"></i>additionné en phase, le bruit garde son niveau</p>
+    <p class="bas">
+        <label>Source <select id="cam"><option value="mire">mire fixe de contest</option><option value="anim">mire animée</option><option value="video">film (fichier vidéo)</option><option value="webcam">webcam</option></select></label>
+        <label class="mire">Indicatif <input type="text" id="ind" maxlength="9" value="F0ABC" autocomplete="off"></label><label class="mire">QRA <input type="text" id="qra" maxlength="6" value="JN18DU" autocomplete="off"></label>
+        <label><input type="checkbox" id="em" autocomplete="off" checked> émetteur en marche</label>
+        <label><input type="checkbox" id="vite" autocomplete="off"> au plus vite du PC</label>
+        <button id="go">Arrêter</button><label>Tirage <input type="number" id="tir" min="1" max="9999" value="1" autocomplete="off"></label><button id="raz">Recommencer</button><button id="autre">Tirage suivant</button>
+    </p>
+    <div class="reg">
+        <label class="cn">C/N <input type="range" id="cn" min="-20" max="30" step="0.5" value="-16"><output id="ocn"></output></label>
+        <label class="cn">Montée <select id="pente"><option value="0">à la main</option><option value="0.5">1 dB toutes les 2 s</option><option value="0.2" selected>1 dB toutes les 5 s</option><option value="0.1">1 dB toutes les 10 s</option><option value="0.0333">1 dB toutes les 30 s</option></select><span></span></label>
+        <label class="cn">Décalage <input type="range" id="cfo" min="-2500" max="2500" step="10" value="0"><output id="ocfo"></output></label>
+        <label class="cn">Horloge <input type="range" id="ppm" min="-5" max="5" step="0.1" value="0"><output id="oppm"></output></label>
+        <label class="cn">Vitesse <input type="range" id="kmh" min="0" max="200" step="1" value="0"><output id="okmh"></output></label>
+        <label class="cn">Fréquence <select id="mhz"><option value="50.5">50,5 MHz</option><option value="145">145 MHz</option><option value="435" selected>435 MHz</option><option value="1255">1255 MHz</option></select><span></span></label>
+        <label class="cn">Écho <input type="range" id="km" min="0" max="50" step="0.5" value="0"><output id="okm"></output></label>
+        <label class="cn">Trajet <select id="env"><option value="12">vue directe</option><option value="6" selected>route, vue partielle</option><option value="">ville, sans vue directe</option></select><span></span></label>
+    </div>
+</main>
+<video id="vid" muted playsinline style="position:absolute;width:1px;height:1px;opacity:0"></video>
+<input type="file" id="fic" accept="video/*" style="display:none">
+@nbtv_ref.js@
+@nbtv_pmod.js@
+@nbtv_ptx.js@
+@nbtv_prcal.js@
+@nbtv_palgo.js@
+<script>window.NBTVPALGO.calculs(window);</script>
+@nbtv_prxe.js@
+<script>window.NBTVPALGO.recepteur(window);</script>
+@nbtv_pcod.js@
+<script>
+'use strict';
+const $ = id => document.getElementById(id), fr = (v, n) => v.toFixed(n).replace('.', ',').replace('-', '−');
+$('ver').textContent = [['nbtv_ref', window.NBTV], ['nbtv_pmod', window.NBTVP], ['nbtv_ptx', window.NBTVPTX], ['nbtv_prcal', window.NBTVPRCAL], ['nbtv_palgo', window.NBTVPALGO], ['nbtv_prxe', window.NBTVPRXE], ['nbtv_pcod', window.NBTVC]].map(([n, m]) => `${n}.js ${m.VERSION}`).join(', ');
+const TAILLES = [[64, 48], [128, 96], [192, 144], [320, 240]], SEUIL = [-3, 2.5, 11.5, 21];
+
+// ---------------------------------------------------------------- deux ouvriers : image → émission → canal, puis réception → images
+function ouvrier(tirage) {
+    const w = self, P = w.NBTVP, C = w.NBTVC, COS = Float64Array.from({ length: 65536 }, (_, i) => Math.cos(i * Math.PI / 32768)); const tx = new w.NBTVPTX.Emetteur(), can = new P.Canal(104729 * tirage + 1), ret = new P.Retard(40000 + (tirage * 0.6180339887 % 1) * 120000), rx = new w.NBTVPRXE.RecepteurE(); let avant = [null, null, null, null], vu = '';
+    // tracé seulement : secondes additionnées en phase, d'après le canal de l'apex
+    const L2 = 1 << 19, FS = P.FS, aff = rx.aff = {
+        x: new Float32Array(L2), y: new Float32Array(L2), hr: new Float64Array(1600), hi: new Float64Array(1600), re: null,
+        garder(e) { const j = (e.n - 1) & (L2 - 1), g = 2 ** e.d / 512; this.x[j] = e.r[(e.n - 1) & 16383] * g; this.y[j] = e.i[(e.n - 1) & 16383] * g; },
+        symbole(r, f, k, hr, hi, br) { this.hr[k] = hr; this.hi[k] = hi; if (k === 1599) { this.seconde(r, f, br); } },
+        seconde(r, f, br) {
+            if (f.film || !f.fixe || !this.re) { this.re = new Float64Array(FS); this.im = new Float64Array(FS); this.n2 = this.d1 = this.d2 = 0; } const S = f.s, N = S.every(s => s.N) ? Math.max(...S.map(s => s.N)) : 0, l = N && this.d1 * this.d1 / this.d2 + 1 > N ? (N - 1) / (N + 1) : 1; let p = 0;
+            for (let n = 0; n < FS; n++) { const k = Math.floor(n / 125), c = this.hr[k] / br, d = this.hi[k] / br, j = (f.t0 + n) & (L2 - 1), u = this.x[j], v = this.y[j]; this.re[n] = l * this.re[n] + u * c + v * d; this.im[n] = l * this.im[n] + v * c - u * d; p += (c * c + d * d) * br / FS; } this.n2 = l * l * this.n2 + p; this.d1 = l * this.d1 + 1; this.d2 = l * l * this.d2 + 1; this.br = br;
+        },
+        addition() { if (!this.re) { return null; } const g = Math.sqrt(this.br / this.n2); return { re: this.re.map(v => g * v), im: this.im.map(v => g * v) }; }
+    }, entier = v => Int32Array.from(v, a => Math.max(-131071, Math.min(131071, Math.round(512 * a)))), egal = (a, b) => a === b || (!!a && !!b && a.every((v, i) => v === b[i]));
+    // puissance moyenne par raie, −75 à +75 kHz
+    const NF = 1024, spectre = (s, nb) => { const o = new Float64Array(NF), a = new Float64Array(NF), b = new Float64Array(NF); let n = 0; for (let d = 0; d + NF <= P.FS && n < nb; d += NF, n++) { for (let i = 0; i < NF; i++) { const f = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / NF); a[i] = s.re[d + i] * f; b[i] = s.im[d + i] * f; } w.NBTV.fft(a, b); for (let i = 0; i < NF; i++) { o[(i + NF / 2) % NF] += a[i] * a[i] + b[i] * b[i]; } } return Float32Array.from(o.subarray(NF / 8, NF - NF / 8 + 1), v => v / n); };
+    self.onmessage = e => {
+        const d = e.data, t = performance.now();
+        if (d.rvba) { const ph = tx.trame(C.coderPyramide(C.deRVBA(d.rvba, 320, 240), [P.BP, P.B0, P.B1, P.B2])).phase, x = { re: Float64Array.from(ph, v => COS[v]), im: Float64Array.from(ph, v => COS[(v + 49152) & 65535]) }; if (!d.regl.em) { x.re.fill(0); x.im.fill(0); } const y = can.passer(ret.passer(x, d.regl.ppm), d.regl); self.postMessage({ y, emis: spectre(x, 999), recu: spectre(y, 6) }, [y.re.buffer, y.im.buffer]); return; }
+        const l = rx.pousser(entier(d.y.re), entier(d.y.im)).map(r => {
+            if (!r.lus) { avant = [null, null, null, null]; vu = ''; return { etat: r.etat, sommes: [r.ne || 0, 0, 0, 0], fen: [0, 0, 0, 0], cumul: [null, null, null, null], im: [], centre: r.centre }; }
+            const et = [0, 1, 2, 3].map(k => { const v = r.lus[k] ? r.infos[k] : r.film ? null : r.connues[k]; return egal(v, avant[k]) ? avant[k] : v; }), im = []; for (let k = 0; k < 4 && et[k]; k++) { if (et.slice(0, k + 1).every((v, i) => v === avant[i])) { im.push('meme'); continue; } const i = C.decoderPyramide(et.map((v, i) => (i <= k ? v : null))); im.push(C.versRVBA(i.im)); }
+            // image fixe : 192 ou 320 pas encore lue, montrée agrandie ; la 320 se précise avec ses morceaux justes
+            const k = im.length; let ap = null; if ((r.etat === 'image fixe' || r.etat === 'apex faible') && !r.film && (k === 2 || k === 3)) { const n = k === 3 && r.debut ? r.debut.n : 0, cle = k + ',' + n, neuf = cle !== vu || im.some(v => v !== 'meme'), a = neuf ? C.apercu(et, k, n ? r.debut.info : null, 188 * n) : null; vu = cle; ap = { k, justes: k === 3 && r.debut ? r.debut.justes : 0, im: a ? C.versRVBA(a.im) : 'meme' }; } else { vu = ''; }
+            avant = et; return { ap, etat: im.length || r.etat !== 'film' ? r.etat : 'perdu', sommes: r.duree.map(Math.round), fen: r.fen, cumul: r.cumul.map(v => (v === null ? null : v / 10)), im };
+        });
+        const lu = rx.etat === 'suivi' && avant[0]; if (rx.etat !== 'suivi') { aff.re = null; } const A = lu ? aff.addition() : null; self.postMessage({ bosse: !rx.luUne && rx.bos.nt ? { S: rx.bos.S.slice(), nt: rx.bos.nt, s: Math.round(rx.bos.duree), c: rx.bos.centre / 524288 } : null, somme: A && spectre(A, 999), recues: l, f: (rx.etat === 'suivi' ? rx.ent.w : rx.bos.centre) * FS / 4294967296, ms: performance.now() - t });
+    };
+}
+const scr = Array.from(document.scripts).slice(0, 9).map(x => x.textContent).join('\n'), url = URL.createObjectURL(new Blob([`self.window = self;\n${scr}\n(${ouvrier})(Number(self.name));`], { type: 'text/javascript' }));
+let WT = null, WR = null, marche = true, attente = 0, sec = 0, lue = 0, dernier = null, somme = null, bosse = null, lu = [0, 0, 0, 0], lent = false, cn = -16, cn0 = -16;
+function lancer() {
+    if (WT) { WT.terminate(); WR.terminate(); } const t = String(Math.max(1, Math.round(val('tir')) || 1)), T = WT = new Worker(url, { name: t }), R = WR = new Worker(url, { name: t }); attente = 0; sec = 0; lue = 0; dernier = null; somme = null; bosse = null; lu = [0, 0, 0, 0]; cn = cn0; $('cn').value = cn; regler();
+    T.onmessage = e => { if (T !== WT) { return; } const m = e.data; dernier = m; spectre(); R.postMessage({ y: m.y }, [m.y.re.buffer, m.y.im.buffer]); }; R.onmessage = e => { if (R !== WR) { return; } attente--; montrer(e.data); if ($('vite').checked) { emettre(); } }; WT.onerror = WR.onerror = e => { $('sig').textContent = 'erreur : ' + e.message; };
+    for (let k = 0; k < 4; k++) { effacer(k); $('e' + k).className = k ? '' : 'ici'; $('t' + k).textContent = AIDE[k]; const l = $('l' + k); l.className = ''; l.children[1].textContent = l.children[2].textContent = ''; l.querySelector('i').style.width = '0'; } $('sig').textContent = ''; spectre(); if ($('vite').checked) { emettre(); emettre(); }
+}
+
+// ---------------------------------------------------------------- source, recadrée en 4:3
+const vid = $('vid'), cs = $('src').getContext('2d', { willReadFrequently: true }); let flux = null; const t0 = performance.now();
+function mire() {
+    const ajuster = (t, y, max, l, gras) => { let h = max; do { cs.font = `${gras} ${h}px system-ui`; h--; } while (cs.measureText(t).width > l && h > 8); cs.fillText(t, 160, y); };
+    cs.fillStyle = '#f4f1e6'; cs.fillRect(0, 0, 320, 240); cs.fillStyle = '#12306b'; cs.fillRect(0, 0, 320, 98); cs.textAlign = 'center'; cs.textBaseline = 'middle'; cs.fillStyle = '#ffffff'; ajuster($('ind').value.toUpperCase() || ' ', 51, 92, 304, 'bold'); cs.fillStyle = '#b01818'; ajuster($('qra').value.toUpperCase() || ' ', 131, 62, 290, 'bold');
+    cs.fillStyle = '#12306b'; cs.font = 'bold 17px system-ui'; cs.fillText('CQ CONTEST  NBTV  435 MHz', 160, 174); ['#e6e6e6', '#d6cf2a', '#2ac4c9', '#35b84a', '#c235b5', '#c93232', '#3240c9', '#101010'].forEach((c, k) => { cs.fillStyle = c; cs.fillRect(k * 40, 188, 40, 28); }); cs.fillStyle = '#12306b'; cs.font = '11px system-ui'; cs.fillText('GMSK pyramidal, 1 image/s : 64, 128, 192, 320', 160, 229); cs.textAlign = 'left'; cs.textBaseline = 'alphabetic';
+}
+function source() {
+    const c = $('cam').value; if (!marche || c === 'mire') { return; }
+    if (c !== 'anim') { if (vid.readyState >= 2 && vid.videoWidth) { const l = vid.videoWidth, h = vid.videoHeight, a = Math.min(l, h * 4 / 3), b = a * 3 / 4; cs.imageSmoothingQuality = 'high'; cs.drawImage(vid, (l - a) / 2, (h - b) / 2, a, b, 0, 0, 320, 240); } return; }
+    const t = (performance.now() - t0) / 1000, g = cs.createLinearGradient(0, 0, 0, 240); g.addColorStop(0, '#5b8fd0'); g.addColorStop(1, '#d8c7a0'); cs.fillStyle = g; cs.fillRect(0, 0, 320, 240);
+    ['#e6e6e6', '#d6cf2a', '#2ac4c9', '#35b84a', '#c235b5', '#c93232', '#3240c9'].forEach((c, k) => { cs.fillStyle = c; cs.fillRect(20 + 40 * k, 196, 40, 30); });
+    const x = 95 + 45 * Math.sin(t / 2), y = 100 + 12 * Math.sin(t); cs.fillStyle = '#d9a07a'; cs.beginPath(); cs.ellipse(x, y, 42, 54, 0, 0, 7); cs.fill(); cs.fillStyle = '#3b2416'; cs.beginPath(); cs.ellipse(x, y - 38, 42, 22, 0, Math.PI, 7); cs.fill(); cs.fillStyle = '#111827'; for (const s of [-15, 15]) { cs.beginPath(); cs.arc(x + s, y - 8, 5, 0, 7); cs.fill(); } cs.fillStyle = '#9b2c2c'; cs.beginPath(); cs.ellipse(x, y + 24, 14, 3 + 5 * Math.abs(Math.sin(2 * t)), 0, 0, 7); cs.fill();
+    cs.fillStyle = '#111827'; cs.font = 'bold 22px system-ui'; cs.fillText('NBTV', 210, 80); cs.font = '12px system-ui'; cs.fillText('128 × 96', 210, 110); cs.font = '9px system-ui'; cs.fillText('192 × 144 puis 320 × 240', 200, 134); cs.fillText(t.toFixed(0) + ' s', 290, 20);
+}
+$('cam').onchange = async () => {
+    if (flux) { flux.getTracks().forEach(t => t.stop()); flux = null; } vid.pause(); vid.srcObject = null; const c = $('cam').value; document.querySelectorAll('.mire').forEach(e => { e.style.display = c === 'mire' ? '' : 'none'; }); if (c === 'mire') { mire(); }
+    if (c === 'webcam') { try { flux = await navigator.mediaDevices.getUserMedia({ video: true }); vid.srcObject = flux; await vid.play(); } catch (e) { $('sig').textContent = 'webcam : ' + e.message; } }
+    if (c === 'video') { $('fic').value = ''; $('fic').click(); }
+};
+$('fic').onchange = () => { if ($('fic').files.length) { vid.src = URL.createObjectURL($('fic').files[0]); vid.loop = true; vid.play().catch(e => { $('sig').textContent = 'film : ' + e.message; }); } };
+$('ind').oninput = $('qra').oninput = mire;
+const val = i => parseFloat($(i).value);
+function emettre() {
+    if (!marche) { return; } if (attente > 2) { lent = true; return; } attente++; WT.postMessage({ rvba: cs.getImageData(0, 0, 320, 240).data, regl: { em: $('em').checked, cn, cfo: val('cfo'), ppm: val('ppm'), kmh: val('kmh'), mhz: val('mhz'), k: $('env').value === '' ? null : val('env'), km: val('km'), edb: -6 } });
+    const p = val('pente'); if (p) { cn = Math.min(30, cn + p); $('cn').value = cn; regler(); }
+}
+
+// ---------------------------------------------------------------- affichage
+const ETAPE = { rien: 0, 'apex faible': 1, 'apex lu': 1, 'image fixe': 2, film: 3, perdu: 0 }, AIDE = ['on additionne tout le canal', "on empile jusqu'à le lire", 'on empile pour les détails', 'chaque seconde est lue seule'], noir = [true, true, true, true];
+function effacer(k) { const [l, h] = TAILLES[k], c = $('r' + k).getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, l, h); noir[k] = true; }
+function caler() { const d = window.devicePixelRatio || 1; for (const id of ['src', 'r0', 'r1', 'r2', 'r3']) { const c = $(id); c.style.width = c.width / d + 'px'; c.style.height = c.height / d + 'px'; c.style.transform = ''; const b = c.getBoundingClientRect(), x = (b.left + scrollX) * d, y = (b.top + scrollY) * d; c.style.transform = `translate(${(Math.round(x) - x) / d}px, ${(Math.round(y) - y) / d}px)`; } }
+addEventListener('resize', () => { caler(); });
+function montrer(d) {
+    somme = d.somme; bosse = d.bosse;
+    for (const m of d.recues) {
+        if (m.etat !== 'perdu') { sec++; } const n = m.im.length, e = ETAPE[m.etat]; lue = n;
+        for (let k = 0; k < 4; k++) {
+            $('e' + k).className = k === e ? 'ici' : ''; $('t' + k).textContent = AIDE[k]; const lue = k < n; if (lue && m.im[k] !== 'meme') { $('r' + k).getContext('2d').putImageData(new ImageData(m.im[k], ...TAILLES[k]), 0, 0); noir[k] = false; if (e !== 3) { lu[k] = m.sommes[k]; } } else if (m.ap && m.ap.k === k) { if (m.ap.im !== 'meme') { $('r' + k).getContext('2d').putImageData(new ImageData(m.ap.im, ...TAILLES[k]), 0, 0); noir[k] = false; } } else if (!lue && !noir[k]) { effacer(k); }
+            const t = $('l' + k), c = t.children, s = k || e ? m.sommes[k] : 0; t.className = lue ? 'lu' : ''; c[1].textContent = lue ? (e === 3 ? 'lue seule' : k === 3 ? 'lue' : `lue après ${lu[k]} s` + (m.fen[k] ? `, fenêtre ${Math.round(m.fen[k])} s` : ', fenêtre qui grandit')) : m.ap && m.ap.k === k ? (k === 3 ? `${m.ap.justes} morceaux sur 20` : `${s} s, 128 agrandie`) : s ? s + ' s' : ''; const q = lue ? null : m.cumul[k]; c[2].textContent = s && q !== null && q > -25 ? fr(q, 1) + ' dB' : ''; t.querySelector('i').style.width = lue ? '100%' : s && q !== null ? Math.max(3, Math.min(97, 100 * (q + 20) / (SEUIL[k] + 20))) + '%' : '0';
+        }
+        if (e === 0) { $('t0').textContent = m.etat === 'perdu' ? 'apex perdu' : `${m.sommes[0]} s additionnées` + (typeof m.centre === 'number' ? `, centre calculé ${fr(m.centre * 200000 / 4294967296, 0)} Hz` : ''); } if (e === 1) { $('t1').textContent = m.etat === 'apex lu' ? 'lu, on attend la seconde suivante' : `${m.sommes[0]} s empilées`; } if (e === 2) { $('t2').textContent = n === 4 ? 'tout est lu' : n === 3 ? '320 × 240, morceau par morceau' : `on empile pour ${TAILLES[n].join(' × ')}`; } if (e === 3) { $('t3').textContent = `lue en ${TAILLES[n - 1].join(' × ')}`; }
+        $('sig').textContent = `${sec} s écoulées` + (e ? `, décalage ${fr(d.f, 1)} Hz` : '') + (lent ? ' ; PC trop lent' : '');
+    }
+    lent = false; spectre();
+}
+// apex pas encore lu : la somme du récepteur ; ensuite : émis, reçu, additionné en phase ; une zone s'allume quand son image est lue
+// rien reçu : somme du récepteur, raies de 24,4 Hz, plancher de bruit retiré ; divisée par la racine du temps, le bruit reste plat et la bosse monte
+function monter(c, L, H) {
+    const RAIE = 200 / 8192, X = f => 44 + (f + 7.5) / 15 * (L - 54), b = bosse; c.lineWidth = 1; c.strokeStyle = '#334155'; c.fillStyle = '#94a3b8'; c.textAlign = 'center'; for (let f = -7; f <= 7; f++) { c.beginPath(); c.moveTo(X(f), H - 34); c.lineTo(X(f), H - 29); c.stroke(); c.fillText(fr(f, 0) + (f ? '' : ' kHz'), X(f), H - 14); }
+    c.textAlign = 'left'; c.fillStyle = '#ffffff'; c.font = 'bold 14px system-ui'; c.fillText(`${b ? b.s : 0} s sur 60`, 50, 20); if (!b) { return; }
+    const n = b.S.length, m = n >> 1, g = 1 / (256 * Math.sqrt(b.nt)), sol = Int32Array.from(b.S).sort()[m], brut = Array.from(b.S, v => (v - sol) * g), FO = window.NBTVPRXE.FO, w = FO.length >> 1, large = []; for (let k = w; k < n - w; k++) { let a = 0; for (let j = -w; j <= w; j++) { a += FO[j + w] * brut[k + j]; } large.push(a / 4096); }
+    const haut = Math.max(2, 1.1 * Math.max(...large)), Y = v => Math.max(28, Math.min(H - 34, H - 90 - v / haut * (H - 130))); c.strokeStyle = '#334155'; c.beginPath(); c.moveTo(44, Y(0)); c.lineTo(L - 10, Y(0)); c.stroke();
+    const trait = (d, k0, col, e) => { c.strokeStyle = col; c.lineWidth = e; c.beginPath(); d.forEach((v, k) => c[k ? 'lineTo' : 'moveTo'](X((k + k0 - m) * RAIE), Y(v))); c.stroke(); }; trait(brut, 0, '#64748b', 1); trait(large, w, '#ffffff', 2);
+    const x = X(b.c * RAIE); c.strokeStyle = c.fillStyle = '#f59e0b'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, 28); c.lineTo(x, H - 34); c.stroke(); c.font = '12px system-ui'; c.textAlign = x > L - 90 ? 'right' : 'left'; c.fillText(`${fr(b.c * RAIE * 1000, 0)} Hz`, x + (x > L - 90 ? -6 : 6), 38);
+}
+let crete = 25;      // émetteur arrêté : échelle gardée
+function spectre() {
+    const c = $('spec').getContext('2d'), L = 1128, H = 300, X = f => 44 + (f + 75) / 150 * (L - 54), Y = v => 10 + (Math.min(60, Math.max(-42, -v)) + 42) / 102 * (H - 44); c.clearRect(0, 0, L, H); c.font = '12px system-ui'; const rien = !somme && (bosse || !lue); $('leg0').style.display = rien ? '' : 'none'; $('leg1').style.display = rien ? 'none' : ''; if (rien) { monter(c, L, H); return; }
+    const zone = (k, a, b) => { const ok = lue > k; c.fillStyle = ['#fb923c', '#fbbf24', '#a3e635', '#22c55e'][k] + (ok ? '66' : '1c'); c.fillRect(X(a), 10, X(b) - X(a), H - 44); c.textAlign = 'center'; c.fillStyle = ok ? '#ffffff' : '#94a3b8'; c.font = (ok ? 'bold ' : '') + '12px system-ui'; c.fillText(TAILLES[k][0], X((a + b) / 2), 24); }; zone(0, -1, 1); for (const s of [-1, 1]) { zone(1, Math.min(s * 1.2, s * 7), Math.max(s * 1.2, s * 7)); zone(2, Math.min(s * 11, s * 23), Math.max(s * 11, s * 23)); zone(3, Math.min(s * 24, s * 53), Math.max(s * 24, s * 53)); }
+    c.font = '12px system-ui'; c.lineWidth = 1; c.strokeStyle = '#334155'; c.fillStyle = '#94a3b8'; c.textAlign = 'center'; for (let f = -70; f <= 70; f += 10) { c.beginPath(); c.moveTo(X(f), H - 34); c.lineTo(X(f), H - 29); c.stroke(); c.fillText(fr(f, 0) + (f ? '' : ' kHz'), X(f), H - 14); } c.textAlign = 'left'; for (let v = 40; v >= -60; v -= 20) { c.fillText(fr(v, 0) + (v === 40 ? ' dB' : ''), 6, Y(v) + 4); c.beginPath(); c.moveTo(44, Y(v)); c.lineTo(L - 10, Y(v)); c.stroke(); }
+    const m = dernier; if (m) { let mx = 0; for (const v of m.emis) { mx = Math.max(mx, v); } if (mx > 1) { crete = mx; } else { mx = crete; } for (const [d, col, e] of [[m.recu, '#64748b', 1], [m.emis, '#22d3ee', 1], [somme, '#ffffff', 1.5]]) { if (!d) { continue; } c.strokeStyle = col; c.lineWidth = e; c.beginPath(); d.forEach((v, k) => c[k ? 'lineTo' : 'moveTo'](X(-75 + 150 * k / (d.length - 1)), Y(10 * Math.log10(v / mx + 1e-9)))); c.stroke(); } }
+}
+function regler() { const kmh = val('kmh'), km = val('km'); $('ocn').textContent = fr(cn, 1) + ' dB'; $('ocfo').textContent = fr(val('cfo'), 0) + ' Hz'; $('oppm').textContent = fr(val('ppm'), 1) + ' ppm'; $('okmh').textContent = `${kmh} km/h, ${fr(kmh / 3.6 * val('mhz') * 1e6 / 299792458, 1)} Hz`; $('okm').textContent = km ? `+${fr(km, 1)} km, ${fr(km * 3.3356, 0)} µs` : 'aucun'; }
+$('cn').oninput = () => { cn = cn0 = val('cn'); $('pente').value = '0'; regler(); };
+for (const i of ['cfo', 'ppm', 'kmh', 'mhz', 'env', 'km']) { $(i).oninput = regler; }
+$('go').onclick = () => { marche = !marche; $('go').textContent = marche ? 'Arrêter' : 'Démarrer'; if (!['mire', 'anim'].includes($('cam').value)) { if (marche) { vid.play(); } else { vid.pause(); } } if (marche && $('vite').checked) { emettre(); } };
+$('raz').onclick = lancer; $('autre').onclick = () => { $('tir').value = (Math.round(val('tir')) || 0) % 9999 + 1; lancer(); }; $('tir').onchange = lancer;
+$('vite').onchange = () => { if ($('vite').checked) { emettre(); emettre(); } };
+mire(); caler(); lancer(); setInterval(source, 66); setInterval(() => { if (!$('vite').checked || !attente) { emettre(); } }, 1000); emettre();
+</script>
+</body>
+</html>

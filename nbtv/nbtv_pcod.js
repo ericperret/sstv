@@ -9,19 +9,21 @@
  *              arithmétique binaire adaptatif ; chaque image est indépendante ;
  *              calculs en entiers, plans sur 8 bits
  * Auteur     : Eric PERRET
- * Date       : 2026-12-27
- * Version    : 1.0
- * Plateforme : navigateur ou Node.js, sans librairie ; sans autre fichier
+ * Date       : 2026-12-30
+ * Version    : 1.2
+ * Plateforme : navigateur ou Node.js, sans librairie ; nbtv_palgo.js 0.2
  * Licence    : CC BY-NC 4.0
  * Historique : 0.1  2026-12-27  création
  *              0.2  2026-12-27  vignette 64 x 48 noir et blanc, tous les étages au même
  *                               codec ; lissage des bords de blocs
  *              1.0  2026-12-27  tout en entiers sur tables fixes, DCT entière de
  *                               JPEG2DVB (nbtv_ref.js, nbtv_tr en VHDL)
+ *              1.1  2026-12-30  image fixe : aperçu d'un étage dont seul le début est lu
+ *              1.2  2026-12-30  bloc 8 x 8 calculé par nbtv_palgo.js, cosinus lus dans la table
  ******************************************************************************/
 (function (racine) {
     'use strict';
-    const enNode = typeof module !== 'undefined' && module.exports, VERSION = '1.0';
+    const enNode = typeof module !== 'undefined' && module.exports, VERSION = '1.2';
     const TAILLES = [[64, 48], [128, 96], [192, 144], [320, 240]];
     // ------------------------------------------------------------------ plans : { l, h, p: [Y, Cb, Cr] } sur 8 bits, couleur en demi-définition
     const borner = v => (v < 0 ? 0 : v > 255 ? 255 : v);
@@ -59,7 +61,7 @@
     // ------------------------------------------------------------------ DCT 8 x 8 entière de JPEG2DVB, en place
     const CI = Int32Array.from({ length: 64 }, (_, i) => { const u = i >> 3, x = i & 7; return Math.round(4096 * (u ? 0.5 : Math.SQRT1_2 / 2) * Math.cos((2 * x + 1) * u * Math.PI / 16)); }), TT = new Int32Array(64);
     function dct(b) { for (let y = 0; y < 8; y++) { for (let u = 0; u < 8; u++) { let s = 32; for (let x = 0; x < 8; x++) { s += CI[8 * u + x] * b[8 * y + x]; } TT[8 * y + u] = s >> 6; } } for (let v = 0; v < 8; v++) { for (let u = 0; u < 8; u++) { let s = 131072; for (let y = 0; y < 8; y++) { s += CI[8 * v + y] * TT[8 * y + u]; } b[8 * v + u] = s >> 18; } } }
-    function idct(b) { for (let y = 0; y < 8; y++) { for (let u = 0; u < 8; u++) { let s = 256; for (let v = 0; v < 8; v++) { s += CI[8 * v + y] * b[8 * v + u]; } TT[8 * y + u] = s >> 9; } } for (let y = 0; y < 8; y++) { for (let x = 0; x < 8; x++) { let s = 16384; for (let u = 0; u < 8; u++) { s += CI[8 * u + x] * TT[8 * y + u]; } b[8 * y + x] = s >> 15; } } }
+    const idct = b => racine.NBTVPALGO.idct(b);
     const ZZ = (() => { const o = []; for (let s = 0; s < 15; s++) { for (let k = 0; k <= s; k++) { const y = s & 1 ? k : s - k, x = s - y; if (x < 8 && y < 8) { o.push(8 * y + x); } } } return o; })(), BANDE = ZZ.map(z => { const s = (z >> 3) + (z & 7); return s < 2 ? s : s < 4 ? 2 : s < 6 ? 3 : s < 9 ? 4 : 5; });
     // tables par q (0 à 95) et par plan (0 : Y, 1 : Cb et Cr) ; pas = 2·2^(q/12), 1,15 fois plus en couleur
     //   inv : 131 072 / pas ; pas : 64 × pas ; m et c : seuils du lissage, 1,2 et 0,5 pas
@@ -67,13 +69,15 @@
     const quantifier = (v, t, q, i) => { const a = (Math.abs(v) * t.inv[q] + (i ? 41943 : 55050)) >> 17; return v < 0 ? -a : a; };                    // arrondi 0,32 ; 0,42 pour le premier
     const reprendre = (n, t, q) => { const a = (Math.abs(n) * t.pas[q] - ((t.pas[q] * 246 + 2048) >> 12) + 32) >> 6; return n < 0 ? -a : a; };       // (|n| − 0,06)·pas
     // parcours commun au codeur et au décodeur ; F : coefficients quantifiés par plan
-    function parcourir(c, dims, F, lire) {
+    function parcourir(c, dims, F, lire, lim) {       // lim : octets justes du début ; le bloc qui en demande plus et les suivants restent nuls
+        let fini = lim === 0;
         const m = new Uint16Array(2 * 512).fill(32768), bit = lire ? k => c.bit(m, k) : (k, v) => c.bit(m, k, v), brut = lire ? () => c.brut() : v => c.brut(v);
         dims.forEach(([l, h], pl) => {
             const L = l >> 3, H = h >> 3, plein = new Uint8Array(L * H), f = F[pl], t = pl ? 256 : 0, mag = new Uint8Array(64);
-            for (let by = 0; by < H; by++) {
+            for (let by = 0; by < H && !fini; by++) {
                 if (c.o.length > c.max) { return; }
                 for (let bx = 0; bx < L; bx++) {
+                    if (lire && bx && c.i > lim) { fini = true; f.fill(0, 64 * (by * L + bx - 1), 64 * (by * L + bx)); break; }
                     const n = by * L + bx, o = 64 * n, vo = (bx ? plein[n - 1] : 0) + (by ? plein[n - L] : 0); let der = -1; if (!lire) { for (let i = 63; i >= 0; i--) { if (f[o + ZZ[i]]) { der = i; break; } } }
                     if (!bit(t + vo, der >= 0 ? 1 : 0)) { continue; } plein[n] = 1; mag.fill(0); let nz = 0;
                     for (let i = 0; i < 64; i++) {
@@ -83,6 +87,7 @@
                         const s = brut(lire ? 0 : v < 0 ? 1 : 0); if (lire) { f[o + z] = s ? -a : a; } mag[z] = Math.min(2, a); nz++; if (i === 63 || bit(t + 192 + Math.min(7, nz >> 1) + 8 * b, i === der ? 1 : 0)) { break; }
                     }
                 }
+                if (lire && !fini && c.i > lim) { fini = true; f.fill(0, 64 * (by * L + L - 1), 64 * (by * L + L)); }
             }
         });
     }
@@ -100,8 +105,8 @@
         let a = 0, b = 95, m = null; while (a < b) { const q = (a + b) >> 1, o = essai(q); if (o.length + 1 <= nb) { b = q; m = o; } else { a = q + 1; } } if (!m) { m = essai(b); }
         const o = new Uint8Array(nb); o[0] = b; o.set(m.slice(0, nb - 1), 1); return o;
     }
-    function decoder(oct, pred, np) {
-        const D = dims(pred.l, pred.h, np), F = D.map(([l, h]) => new Int16Array(l * h)), q = Math.min(95, oct[0]); parcourir(new Lire(oct.subarray(1)), D, F, true); const b = new Int32Array(64);
+    function decoder(oct, pred, np, justes) {
+        const D = dims(pred.l, pred.h, np), F = D.map(([l, h]) => new Int16Array(l * h)), q = Math.min(95, oct[0]); parcourir(new Lire(oct.subarray(1)), D, F, true, justes === undefined ? Infinity : Math.max(0, justes - 1)); const b = new Int32Array(64);
         const im = { l: pred.l, h: pred.h, p: D.map(([l, h], pl) => { const o = Uint8Array.from(pred.p[pl]), f = F[pl], t = TAB[pl ? 1 : 0]; for (let by = 0, n = 0; by < h; by += 8) { for (let bx = 0; bx < l; bx += 8, n += 64) { let nz = false; for (let i = 0; i < 64; i++) { const v = f[n + i]; if (v) { nz = true; } b[i] = v ? reprendre(v, t, q) : 0; } if (!nz) { continue; } idct(b); for (let i = 0; i < 64; i++) { const k = (by + (i >> 3)) * l + bx + (i & 7); o[k] = borner(o[k] + b[i]); } } } lisser(o, l, h, t.m[q], t.c[q], f); return o; }) }; while (im.p.length < 3) { im.p.push(pred.p[im.p.length]); } return im;
     }
     const enBits = o => { const b = new Uint8Array(8 * o.length); for (let i = 0; i < b.length; i++) { b[i] = (o[i >> 3] >> (7 - (i & 7))) & 1; } return b; }, enOctets = b => { const o = new Uint8Array(b.length >> 3); for (let i = 0; i < b.length; i++) { o[i >> 3] |= b[i] << (7 - (i & 7)); } return o; };
@@ -110,6 +115,8 @@
     function coderPyramide(im, nb) { const o = []; let i = null; TAILLES.forEach((t, k) => { const p = k ? redim(i, ...t) : GRIS, x = coder(k < 3 ? redim(im, ...t) : im, p, nb[k] >> 3, k ? 3 : 1); o.push(enBits(x)); if (k < 3) { i = decoder(x, p, k ? 3 : 1); } }); return o; }
     // paquets reçus, du plus petit au plus grand (null : perdu) → plus grande image possible, null si la vignette manque
     function decoderPyramide(b) { let i = null, n = -1; for (let k = 0; k < 4 && b[k]; k++) { i = decoder(enOctets(b[k]), k ? redim(i, ...TAILLES[k]) : GRIS, k ? 3 : 1); n = k; } return i && { im: i, n }; }
-    const M = { VERSION, TAILLES, CI, TAB, poids, tailler, dct, idct, quantifier, reprendre, parcourir, lisser, redim, deRVBA, versRVBA, coderPyramide, decoderPyramide, coder, decoder };
+    // image des étages 0 à k − 1 agrandie, avec les détails de l'étage k tirés de ses premiers octets justes
+    function apercu(b, k, bits, justes) { const i = decoderPyramide(b.slice(0, k)); return i && i.n === k - 1 && { im: decoder(bits ? enOctets(bits) : new Uint8Array(2), redim(i.im, ...TAILLES[k]), 3, justes), n: k }; }
+    const M = { VERSION, apercu, TAILLES, CI, TAB, poids, tailler, dct, idct, quantifier, reprendre, parcourir, lisser, redim, deRVBA, versRVBA, coderPyramide, decoderPyramide, coder, decoder };
     if (enNode) { module.exports = M; } else { racine.NBTVC = M; }
 })(typeof window !== 'undefined' ? window : this);

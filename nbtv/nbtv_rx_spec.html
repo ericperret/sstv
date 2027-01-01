@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<!--
+ * Nom        : nbtv_rx_spec.html
+ * Date       : 2026-12-30
+ * Version    : 1.10
+ * Objet      : spécification du récepteur NBTV GMSK pyramidal
+ * Auteur     : Eric PERRET (FY4AY)
+ * Référence  : l'émetteur (nbtv_pspec.html 1.1)
+ * Remplace   : nbtv_prspec.html, toutes versions
+ * Historique : 1.0  2026-12-29  5 lignes et 5 détails validés par Eric
+ *              1.1  2026-12-29  début de la seconde trouvé par les repères de l'apex
+ *              1.2  2026-12-29  60 s : « rien reçu » seulement ; apex perdu : aucune image gardée
+ *              1.3  2026-12-29  rien reçu : décodé au point le plus haut du canal, sans seuil
+ *              1.4  2026-12-29  rien reçu : les secondes sont empilées à partir du sommet
+ *              1.5  2026-12-29  rien reçu : centre calculé
+ *              1.6  2026-12-29  rien reçu : à chaque seconde, le centre, puis la lecture
+ *              1.7  2026-12-29  rien reçu : 1 600 cases additionnées, puis lues
+ *              1.8  2026-12-30  image fixe : centre figé dès l'image reçue
+ *              1.9  2026-12-30  la 320 est lue sur une seule seconde, sans addition
+ *              1.10 2026-12-30  image fixe : affichage progressif, morceaux de la 320 gardés
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Récepteur NBTV, spécification</title>
+<style>
+body { font: 17px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; background: #fff; }
+h1 { font-size: 1.5rem; margin: 0; }
+h2 { font-size: 1.1rem; margin: 1.8rem 0 .3rem; }
+p.v { color: #555; margin: .2rem 0 1.5rem; }
+ol, ul { margin: .3rem 0; padding-left: 1.4rem; }
+.s { border: 2px solid #1a1a1a; padding: .8rem 1rem .8rem 1.2rem; }
+@media (prefers-color-scheme: dark) { body { color: #eee; background: #161616; } p.v { color: #aaa; } .s { border-color: #eee; } }
+</style>
+</head>
+<body>
+<h1>Récepteur NBTV GMSK pyramidal</h1>
+<p class="v">nbtv_rx_spec.html, version 1.10 du 2026-12-30</p>
+<div class="s"><ol>
+<li><b>L'émetteur est la référence :</b> le récepteur fait l'inverse, rien de plus.</li>
+<li><b>Rien reçu :</b> on additionne le canal de 15 kHz entier, sur une fenêtre glissante de 60 s, et à chaque seconde on calcule le centre de la bosse, puis on additionne les symboles à ce centre jusqu'à les lire.</li>
+<li><b>Apex lu :</b> il cale tout le reste, puis on lit 128, 192 et 320, dans cet ordre.</li>
+<li><b>Image fixe</b> (deux apex identiques) : on empile les secondes, une fenêtre glissante par niveau, sauf pour la 320, lue sur une seule seconde.</li>
+<li><b>Film</b> (apex différents) : on n'empile rien, chaque seconde est lue seule, on affiche la plus grande image lue.</li>
+</ol></div>
+
+<h2>1. La pyramide</h2>
+<ul>
+<li>L'émetteur envoie une image par seconde. L'apex porte l'image de base, 64 × 48.</li>
+<li>Chaque niveau suivant n'ajoute que des détails : 128, puis 192, puis 320.</li>
+<li>Le récepteur s'arrête au dernier niveau lisible.</li>
+</ul>
+<h2>2. Rien reçu</h2>
+<ul>
+<li>L'écran montre le spectre du canal, qui monte seconde après seconde, le plancher de bruit retiré.</li>
+<li>Le centre est calculé comme par un fréquencemètre : la rotation de phase moyenne, additionnée sur la largeur de l'apex, autour du sommet de la bosse.</li>
+<li>À ce centre, on additionne l'énergie des groupes de symboles connus de l'apex par tranches de 1 s : elle donne le début de la seconde.</li>
+<li>Les 1 600 symboles de la seconde sont tournés de leur angle par rapport à la pile, et additionnés case par case, jusqu'à lire l'apex.</li>
+<li>Information cohérente : l'apex est bon. Sinon, le spectre continue de monter.</li>
+</ul>
+<h2>3. L'apex cale tout</h2>
+<ul>
+<li>Toute la pyramide est centrée sur l'apex.</li>
+<li>Une fois le centre trouvé, tous les niveaux sont calés.</li>
+</ul>
+<h2>4. Image fixe</h2>
+<ul>
+<li>On empile les secondes jusqu'à lire l'apex, autant que la mémoire le permet.</li>
+<li>Apex lu : la première pile est jetée, la fenêtre est recentrée sur lui, et l'addition repart de zéro.</li>
+<li>Image reçue : le centre est figé, il n'est plus retouché. Seul l'écho est corrigé ; le début de la seconde suit l'horloge de l'émetteur.</li>
+<li>Puis on empile jusqu'à lire les détails 128, puis 192.</li>
+<li>La 320 n'est pas empilée : chaque seconde est lue seule, mais ses morceaux justes sont gardés d'une seconde à l'autre tant que l'image ne change pas.</li>
+<li>À l'écran, la grande image est d'abord celle du dessous agrandie, puis ses détails arrivent ; la 320 se précise de haut en bas.</li>
+<li>Un morceau de la 320 relu juste mais différent : l'image a changé, tous les morceaux sont jetés.</li>
+<li>Une fois un niveau lu, sa fenêtre glisse sur la même durée + 10 %.</li>
+<li>Dès que l'image change, on jette la pile et on recommence.</li>
+<li>L'égaliseur n'est actif qu'ici.</li>
+</ul>
+<h2>5. Film</h2>
+<ul>
+<li>Le centre est suivi à chaque seconde.</li>
+<li>Une image est valide ou elle ne l'est pas : rien de partiel à l'écran.</li>
+<li>On affiche l'image obtenue en × 2. Le texte s'efface au bout de 10 s.</li>
+<li>Si l'apex est perdu, on revient tout de suite à « rien reçu », sans garder d'image.</li>
+</ul>
+</body>
+</html>
