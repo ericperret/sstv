@@ -34,7 +34,6 @@ Seuils mesurés en simulation, bruit seul, sur 11 à 20 images par point.
 
 - [nbtv_prx.html](https://ericperret.github.io/sstv/nbtv/nbtv_prx.html) 0.16 : simulateur du récepteur, en entiers comme dans le FPGA.
 - [nbtv_rx_spec.html](https://ericperret.github.io/sstv/nbtv/nbtv_rx_spec.html) 1.10 : spécification du récepteur.
-- [rx/vhdl](rx/vhdl) : récepteur en VHDL-2008, entièrement câblé, sans processeur, avec l'étage 320 × 240. Entité de tête : `nbtv_prx`.
 
 Le récepteur ne connaît ni l'heure, ni la fréquence, ni le type d'image :
 
