@@ -12,7 +12,7 @@
 -->
 # NBTV, GMSK en poupées
 
-▶️ **Simulateurs : [émission](https://ericperret.github.io/sstv/nbtv/nbtv_poupees.html) · [réception](https://ericperret.github.io/sstv/nbtv/nbtv_prx.html)** · 📄 **Spécifications : [émission](https://ericperret.github.io/sstv/nbtv/nbtv_pspec.html) · [réception](https://ericperret.github.io/sstv/nbtv/nbtv_rx_spec.html)** · 📁 [Dossier sur GitHub](https://github.com/ericperret/sstv/tree/main/nbtv)
+▶️ **Simulateurs : [émission](https://ericperret.github.io/sstv/nbtv/nbtv_poupees.html) · [réception](https://ericperret.github.io/sstv/nbtv/nbtv_prx.html)** · 📄 **Spécifications : [émission](https://ericperret.github.io/sstv/nbtv/nbtv_pspec.html) · [réception](https://ericperret.github.io/sstv/nbtv/nbtv_rx_spec.html)** 
 
 Télévision à bande étroite pour la grande distance : une image par seconde, émise en quatre tailles à la fois. Plus le signal est fort, plus l'image reçue est grande. L'amplitude est constante, l'ampli peut être saturé.
 
